@@ -83,7 +83,12 @@ function PublicSite() {
 
       <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 mt-2">
         {activeTab === 'beranda' && (
-          <HomeHero onSelectTab={setActiveTab} onQuickBookDestination={handleQuickBookDestination} />
+          <HomeHero
+            onSelectTab={setActiveTab}
+            onQuickBookDestination={handleQuickBookDestination}
+            homeContent={data?.homeContent}
+            publicStats={data?.publicStats}
+          />
         )}
         {activeTab === 'katalog' && (
           <FleetCatalog fleet={fleet} onSelectBusForBooking={handleSelectBusForBooking} />

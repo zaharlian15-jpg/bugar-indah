@@ -17,15 +17,21 @@ import {
 } from 'lucide-react';
 import { COMPANY_ADDRESS, COMPANY_MAP_EMBED_URL, COMPANY_MAP_URL, COMPANY_NAME } from '../data/catalog';
 
-export default function HomeHero({ onSelectTab, onQuickBookDestination }) {
+export default function HomeHero({ onSelectTab, onQuickBookDestination, homeContent, publicStats }) {
+  const statsLabels = homeContent?.statsLabels || [
+    { label: 'Armada Siap Dinas', sub: 'Kondisi operasional armada' },
+    { label: 'Trip Selesai', sub: 'Reservasi berstatus selesai' },
+    { label: 'Mitra Terdaftar', sub: 'Biro & penyewa aktif di spreadsheet' },
+    { label: 'Utilisasi 30 Hari', sub: 'Rata-rata hari terisi armada' },
+  ];
   const stats = [
-    { value: '99.8%', label: 'On-Time Departure', sub: 'Keandalan Waktu Armada' },
-    { value: '1.450+', label: 'Trip Berhasil', sub: 'Ekskursi Jawa Timur & Bali' },
-    { value: '4.9/5', label: 'Skor Kepuasan Biro', sub: 'Dari 50+ Biro Rekanan' },
-    { value: '100%', label: 'Lolos Uji KIR & Berizin', sub: 'Dishub & Kemenhub RI' },
+    { value: String(publicStats?.readyFleet ?? 0), ...statsLabels[0] },
+    { value: String(publicStats?.completedTrips ?? 0), ...statsLabels[1] },
+    { value: String(publicStats?.partnerCount ?? 0), ...statsLabels[2] },
+    { value: `${publicStats?.utilization ?? 0}%`, ...statsLabels[3] },
   ];
 
-  const popularRoutes = [
+  const fallbackPopularRoutes = [
     {
       id: 'bromo',
       title: 'Sunrise Bromo & Lautan Pasir',
@@ -82,6 +88,13 @@ export default function HomeHero({ onSelectTab, onQuickBookDestination }) {
       tags: ['Long Trip', 'VIP Comfort', 'Full Entertainment']
     }
   ];
+
+  const popularRoutes = (homeContent?.routes?.length ? homeContent.routes : fallbackPopularRoutes).map((route) => ({
+    ...route,
+    tags: Array.isArray(route.tags)
+      ? route.tags
+      : String(route.tags || '').split('|').map((tag) => tag.trim()).filter(Boolean),
+  }));
 
   const safetyPillars = [
     {

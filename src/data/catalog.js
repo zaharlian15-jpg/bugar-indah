@@ -77,6 +77,16 @@ export const COMPANY_MAP_EMBED_URL = DEFAULT_SETTINGS.mapEmbedUrl;
 export const COMPANY_WHATSAPP = DEFAULT_SETTINGS.whatsapp;
 export const COMPANY_WHATSAPP_DISPLAY = DEFAULT_SETTINGS.whatsappDisplay;
 
+export const DEFAULT_HOME_CONTENT = {
+  statsLabels: [
+    { label: 'Armada Siap Dinas', sub: 'Kondisi operasional armada' },
+    { label: 'Trip Selesai', sub: 'Reservasi berstatus selesai' },
+    { label: 'Mitra Terdaftar', sub: 'Biro & penyewa aktif di spreadsheet' },
+    { label: 'Utilisasi 30 Hari', sub: 'Rata-rata hari terisi armada' },
+  ],
+  routes: [],
+};
+
 export const FLEET_DATA = [
   {
     id: 'zotopia',
