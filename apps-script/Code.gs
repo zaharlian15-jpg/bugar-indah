@@ -3,22 +3,16 @@ const ADMIN_SESSION_TTL_SECONDS = 21600;
 const ADMIN_PASSWORD_SCHEME = 'pbkdf2-sha256-v1';
 const ADMIN_PASSWORD_ITERATIONS = 100000;
 // Bump this when the backend changes so the deployed version can be checked via action "system.ping".
-const BACKEND_VERSION = '2026-11-30-home-content-v1';
+const BACKEND_VERSION = '2026-11-30-curated-trips-v2';
 const BOOKING_STATUSES = ['Menunggu Konfirmasi', 'Terkonfirmasi', 'Selesai', 'Dibatalkan'];
 const DEFAULT_HOME_CONTENT = {
   statsLabels: [
     { label: 'Armada Siap Dinas', sub: 'Kondisi operasional armada' },
     { label: 'Trip Selesai', sub: 'Reservasi berstatus selesai' },
-    { label: 'Mitra Terdaftar', sub: 'Biro & penyewa aktif di spreadsheet' },
+    { label: 'Mitra Terdaftar', sub: 'Jumlah biro & penyewa di spreadsheet' },
     { label: 'Utilisasi 30 Hari', sub: 'Rata-rata hari terisi armada' },
   ],
-  routes: [
-    { id: 'bromo', title: 'Sunrise Bromo & Lautan Pasir', location: 'Probolinggo & Pasuruan', duration: '2 Hari 1 Malam', distance: '~140 km via Tol Gempol', recommendedBus: 'Cocomelon (Avante H8)', terrain: 'Rute Menanjak & Dingin Ekstrem', description: 'Penjemputan tengah malam dari Surabaya/Malang menuju Sukapura Bromo dengan suspensi empuk anti guncangan.', tags: 'Populer|Tanjakan Curam|Pemandangan' },
-    { id: 'ijen-baluran', title: 'Kawah Ijen & Afrika Van Java Baluran', location: 'Banyuwangi & Situbondo', duration: '3 Hari 2 Malam', distance: '~290 km Jalur Pantura', recommendedBus: 'Zotopia (Jetbus 5)', terrain: 'Jalur Tol Trans Jawa + Hutan', description: 'Eksplorasi api biru Ijen dan savana luas Baluran. Bagasi luas menampung ransel hiking dan oleh-oleh khas.', tags: 'Eksotis|Jarak Jauh|Dual AC Ducting' },
-    { id: 'batu-malang', title: 'Wisata Edukasi Kota Batu & Malang', location: 'Kota Batu & Malang Raya', duration: '2 - 3 Hari', distance: '~95 km via Tol Mapan', recommendedBus: 'Zotopia atau Cocomelon', terrain: 'Perbukitan Sejuk & Wisata Keluarga', description: 'Kunjungan Jatim Park 1-3, Museum Angkut, BNS, hingga petik apel dengan interior kabin karaoke Smart TV.', tags: 'Family Gathering|Karaoke On|Full AC' },
-    { id: 'sarangan', title: 'Telaga Sarangan & Tawangmangu', location: 'Magetan & Karanganyar', duration: '2 Hari 1 Malam', distance: '~180 km Jalur Cemorosewu', recommendedBus: 'Cocomelon (Avante H8)', terrain: 'Tanjakan Gunung Lawu', description: 'Menikmati sate kelinci di tepi danau vulkanik Sarangan dengan transmisi kuat serta driver berpengalaman.', tags: 'Pegunungan|Panorama Lawu|Air Suspension' },
-    { id: 'bali-overland', title: 'Ekspedisi Bali Overland Sunset', location: 'Denpasar, Kuta & Bedugul', duration: '4 - 5 Hari', distance: '~430 km via Penyeberangan', recommendedBus: 'Zotopia (Jetbus 5)', terrain: 'Rute Lintas Provinsi & Feri', description: 'Perjalanan panjang santai dengan kursi Alcantara reclining, dispenser kopi/teh, dan charging port di setiap baris.', tags: 'Long Trip|VIP Comfort|Full Entertainment' },
-  ],
+  routes: [],
 };
 
 function onOpen() {
@@ -435,12 +429,13 @@ function getHomeContent() {
     const saved = PropertiesService.getScriptProperties().getProperty('TREVEL_HOME_CONTENT');
     if (saved) {
       const parsed = JSON.parse(saved);
+      const demoRouteIds = ['bromo', 'ijen-baluran', 'batu-malang', 'sarangan', 'bali-overland'];
       return {
         statsLabels: (parsed.statsLabels && parsed.statsLabels.length)
           ? parsed.statsLabels
           : DEFAULT_HOME_CONTENT.statsLabels,
-        routes: (parsed.routes && parsed.routes.length)
-          ? parsed.routes
+        routes: Array.isArray(parsed.routes)
+          ? parsed.routes.filter(route => !demoRouteIds.includes(String(route.id || '')))
           : DEFAULT_HOME_CONTENT.routes,
       };
     }

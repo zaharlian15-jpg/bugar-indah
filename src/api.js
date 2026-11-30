@@ -6,7 +6,7 @@ const TIMEOUT_MS = 8000;
 // Login hashes the password server-side and may hit an Apps Script cold start.
 const LOGIN_TIMEOUT_MS = 30000;
 const ADMIN_TOKEN_KEY = 'trevel_admin_token';
-const GAS_ENDPOINT = 'https://script.google.com/macros/s/AKfycbxIxnjK5CFFsmtWVownKRniMXFrAwb-_yNMUCc4Rnsm-tJ15FvXPNKDxGolCpwUEcyC/exec';
+const GAS_ENDPOINT = 'https://script.google.com/macros/s/AKfycbz33k_03uBtBRj7Z1Rk3Mj6N0Aq8Dp2zH7_BTzKahMhxMUaNb_mAd-kTkWnHEQGGvH9/exec';
 
 // Error kinds let the UI tell a slow backend, a blocked request and bad credentials apart.
 export const API_ERROR = {
@@ -175,6 +175,40 @@ function mapDatabaseResponse(data) {
   return { fleet: fleet.length ? fleet : FLEET_DATA, partners, bookings, lastSync: new Date().toISOString() };
 }
 
+function getDayNumber(value) {
+  const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+  return Math.floor(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) / 86400000);
+}
+
+function getPublicStats(data) {
+  const fleet = data.armada || [];
+  const bookings = data.booking || [];
+  const now = new Date();
+  const today = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+  const occupiedDays = new Set();
+
+  bookings.forEach((booking) => {
+    if (booking.Status === 'Dibatalkan') return;
+    const start = getDayNumber(booking.Tgl_Mulai);
+    const end = getDayNumber(booking.Tgl_Selesai || booking.Tgl_Mulai);
+    if (start === null || end === null || end < start) return;
+    const firstDay = Math.max(start, today);
+    const lastDay = Math.min(end, today + 29);
+    for (let day = firstDay; day <= lastDay; day += 1) {
+      occupiedDays.add(`${booking.ID_Armada}:${day}`);
+    }
+  });
+
+  const capacity = fleet.length * 30;
+  return {
+    readyFleet: fleet.filter((bus) => String(bus.Status || '').trim().toLowerCase() === 'siap dinas').length,
+    completedTrips: bookings.filter((booking) => booking.Status === 'Selesai').length,
+    partnerCount: (data.penyewa || []).length,
+    utilization: capacity ? Math.min(100, Math.round((occupiedDays.size / capacity) * 100)) : 0,
+  };
+}
+
 function requireAdmin() {
   if (!sessionStorage.getItem(ADMIN_TOKEN_KEY)) {
     const error = new Error('Silakan masuk ke panel admin.');
@@ -252,7 +286,7 @@ export async function fetchPublicData() {
       status,
     })),
     homeContent: raw.homeContent,
-    publicStats: raw.publicStats,
+    publicStats: getPublicStats(raw),
   };
 }
 
