@@ -21,7 +21,7 @@ export default function HomeHero({ onSelectTab, onQuickBookDestination, homeCont
   const statsLabels = homeContent?.statsLabels || [
     { label: 'Armada Siap Dinas', sub: 'Kondisi operasional armada' },
     { label: 'Trip Selesai', sub: 'Reservasi berstatus selesai' },
-    { label: 'Mitra Terdaftar', sub: 'Biro & penyewa aktif di spreadsheet' },
+    { label: 'Mitra Terdaftar', sub: 'Jumlah biro & penyewa di spreadsheet' },
     { label: 'Utilisasi 30 Hari', sub: 'Rata-rata hari terisi armada' },
   ];
   const stats = [
@@ -30,66 +30,7 @@ export default function HomeHero({ onSelectTab, onQuickBookDestination, homeCont
     { value: String(publicStats?.partnerCount ?? 0), ...statsLabels[2] },
     { value: `${publicStats?.utilization ?? 0}%`, ...statsLabels[3] },
   ];
-
-  const fallbackPopularRoutes = [
-    {
-      id: 'bromo',
-      title: 'Sunrise Bromo & Lautan Pasir',
-      location: 'Probolinggo & Pasuruan',
-      duration: '2 Hari 1 Malam',
-      distance: '~140 km via Tol Gempol',
-      recommendedBus: 'Cocomelon (Avante H8)',
-      terrain: 'Rute Menanjak & Dingin Ekstrem',
-      description: 'Penjemputan tengah malam dari Surabaya/Malang menuju Sukapura Bromo dengan suspensi empuk anti guncangan.',
-      tags: ['Populer', 'Tanjakan Curam', 'Pemandangan']
-    },
-    {
-      id: 'ijen-baluran',
-      title: 'Kawah Ijen & Afrika Van Java Baluran',
-      location: 'Banyuwangi & Situbondo',
-      duration: '3 Hari 2 Malam',
-      distance: '~290 km Jalur Pantura',
-      recommendedBus: 'Zotopia (Jetbus 5)',
-      terrain: 'Jalur Tol Trans Jawa + Hutan',
-      description: 'Eksplorasi api biru Ijen dan savana luas Baluran. Bagasi luas menampung ransel hiking dan oleh-oleh khas.',
-      tags: ['Eksotis', 'Jarak Jauh', 'Dual AC Ducting']
-    },
-    {
-      id: 'batu-malang',
-      title: 'Wisata Edukasi Kota Batu & Malang',
-      location: 'Kota Batu & Malang Raya',
-      duration: '2 - 3 Hari',
-      distance: '~95 km via Tol Mapan',
-      recommendedBus: 'Zotopia atau Cocomelon',
-      terrain: 'Perbukitan Sejuk & Wisata Keluarga',
-      description: 'Kunjungan Jatim Park 1-3, Museum Angkut, BNS, hingga petik apel dengan interior kabin karaoke Smart TV.',
-      tags: ['Family Gathering', 'Karaoke On', 'Full AC']
-    },
-    {
-      id: 'sarangan',
-      title: 'Telaga Sarangan & Tawangmangu',
-      location: 'Magetan & Karanganyar',
-      duration: '2 Hari 1 Malam',
-      distance: '~180 km Jalur Cemorosewu',
-      recommendedBus: 'Cocomelon (Avante H8)',
-      terrain: 'Tanjakan Gunung Lawu',
-      description: 'Menikmati sate kelinci di tepi danau vulkanik Sarangan dengan transmisi kuat serta driver berpengalaman.',
-      tags: ['Pegunungan', 'Panorama Lawu', 'Air Suspension']
-    },
-    {
-      id: 'bali-overland',
-      title: 'Ekspedisi Bali Overland Sunset',
-      location: 'Denpasar, Kuta & Bedugul',
-      duration: '4 - 5 Hari',
-      distance: '~430 km via Penyeberangan',
-      recommendedBus: 'Zotopia (Jetbus 5)',
-      terrain: 'Rute Lintas Provinsi & Feri',
-      description: 'Perjalanan panjang santai dengan kursi Alcantara reclining, dispenser kopi/teh, dan charging port di setiap baris.',
-      tags: ['Long Trip', 'VIP Comfort', 'Full Entertainment']
-    }
-  ];
-
-  const popularRoutes = (homeContent?.routes?.length ? homeContent.routes : fallbackPopularRoutes).map((route) => ({
+  const referenceTrips = (homeContent?.routes || []).map((route) => ({
     ...route,
     tags: Array.isArray(route.tags)
       ? route.tags
@@ -252,39 +193,42 @@ export default function HomeHero({ onSelectTab, onQuickBookDestination, homeCont
         </div>
       </section>
 
-      {/* Interactive Popular Routes Section */}
+      {/* Editable reference trips */}
       <section className="space-y-6">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-cobalt mb-1">
               <Compass className="w-3.5 h-3.5" />
-              <span>Destinasi Favorit Jawa Timur & Bali</span>
+              <span>Trip Referensi</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-display font-bold text-obsidian">
-              Jelajahi Rute Wisata Paling Diminati
+              Pilihan Perjalanan
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-caption max-w-md">
-            Pilihan rute terpopuler dengan estimasi waktu, rekomendasi tipe armada, dan kesiapan pengemudi berlisensi medan khusus.
+            Informasi trip pilihan yang dikelola oleh admin.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {popularRoutes.map((route) => (
+          {referenceTrips.map((route) => (
             <div 
               key={route.id}
               className="bg-surface rounded-2xl border border-slate-200 p-5 shadow-subtle hover:shadow-lifted transition-all duration-200 flex flex-col justify-between group"
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-mono font-medium px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 flex items-center gap-1">
+                  {route.duration && <span className="text-[11px] font-mono font-medium px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 flex items-center gap-1">
                     <Clock className="w-3 h-3 text-cobalt" />
                     {route.duration}
-                  </span>
-                  <span className="text-[11px] font-semibold text-caption flex items-center gap-1">
+                  </span>}
+                  {route.distance && <span className="text-[11px] font-mono font-medium px-2.5 py-1 rounded-md bg-slate-100 text-slate-700">
+                    {route.distance}
+                  </span>}
+                  {route.location && <span className="text-[11px] font-semibold text-caption flex items-center gap-1">
                     <MapPin className="w-3 h-3 text-amber-600" />
                     {route.location}
-                  </span>
+                  </span>}
                 </div>
 
                 <h3 className="text-lg font-display font-bold text-obsidian group-hover:text-cobalt transition-colors">
@@ -295,26 +239,19 @@ export default function HomeHero({ onSelectTab, onQuickBookDestination, homeCont
                   {route.description}
                 </p>
 
-                <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between text-slate-500">
+                {(route.recommendedBus || route.terrain) && <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs">
+                  {route.recommendedBus && <div className="flex items-center justify-between text-slate-500">
                     <span>Rekomendasi Armada:</span>
                     <span className="font-semibold text-obsidian">{route.recommendedBus}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-slate-500">
+                  </div>}
+                  {route.terrain && <div className="flex items-center justify-between text-slate-500">
                     <span>Karakter Medan:</span>
                     <span className="font-medium text-amber-700">{route.terrain}</span>
-                  </div>
-                </div>
+                  </div>}
+                </div>}
               </div>
 
               <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between">
-                <div className="flex flex-wrap gap-1">
-                  {route.tags.map((tag, i) => (
-                    <span key={i} className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-medium">
-                      {tag}
-                    </span>
-                  ))}
-                </div>
                 <button
                   onClick={() => {
                     if (onQuickBookDestination) {
@@ -328,9 +265,21 @@ export default function HomeHero({ onSelectTab, onQuickBookDestination, homeCont
                   <span>Pesan</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
+                <div className="flex flex-wrap gap-1">
+                  {route.tags.map((tag, index) => (
+                    <span key={index} className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-medium">
+                      {tag}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
           ))}
+          {referenceTrips.length === 0 && (
+            <p className="md:col-span-2 lg:col-span-3 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-500">
+              Belum ada trip referensi. Admin dapat menambahkannya melalui menu Pengaturan.
+            </p>
+          )}
         </div>
       </section>
 

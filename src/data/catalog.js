@@ -81,7 +81,7 @@ export const DEFAULT_HOME_CONTENT = {
   statsLabels: [
     { label: 'Armada Siap Dinas', sub: 'Kondisi operasional armada' },
     { label: 'Trip Selesai', sub: 'Reservasi berstatus selesai' },
-    { label: 'Mitra Terdaftar', sub: 'Biro & penyewa aktif di spreadsheet' },
+    { label: 'Mitra Terdaftar', sub: 'Jumlah biro & penyewa di spreadsheet' },
     { label: 'Utilisasi 30 Hari', sub: 'Rata-rata hari terisi armada' },
   ],
   routes: [],

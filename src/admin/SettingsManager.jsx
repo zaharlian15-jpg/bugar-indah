@@ -12,30 +12,30 @@ import {
   RotateCcw, 
   CheckCircle2, 
   ExternalLink,
-  Sparkles
+  Sparkles,
+  Plus,
+  Trash2
 } from 'lucide-react';
-import { getCompanySettings, saveCompanySettings, DEFAULT_SETTINGS } from '../data/catalog';
-import { fetchPublicData, updateAdminHomeContent } from '../api';
+import { getCompanySettings, saveCompanySettings, DEFAULT_SETTINGS, DEFAULT_HOME_CONTENT } from '../data/catalog';
+import { fetchAdminData, updateAdminHomeContent } from '../api';
 
 export default function SettingsManager() {
   const [form, setForm] = useState(getCompanySettings);
-  const [homeForm, setHomeForm] = useState({
-    statsLabels: [
-      { label: 'Armada Siap Dinas', sub: 'Kondisi operasional armada' },
-      { label: 'Trip Selesai', sub: 'Reservasi berstatus selesai' },
-      { label: 'Mitra Terdaftar', sub: 'Biro & penyewa aktif di spreadsheet' },
-      { label: 'Utilisasi 30 Hari', sub: 'Rata-rata hari terisi armada' },
-    ],
-    routes: [],
-  });
+  const [homeForm, setHomeForm] = useState(DEFAULT_HOME_CONTENT);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    fetchPublicData()
+    fetchAdminData()
       .then((data) => {
-        if (data.homeContent) setHomeForm(data.homeContent);
+        setHomeForm({
+          statsLabels: data.homeContent?.statsLabels || DEFAULT_HOME_CONTENT.statsLabels,
+          routes: (data.homeContent?.routes || []).map((route) => ({
+            ...route,
+            tags: Array.isArray(route.tags) ? route.tags.join('|') : (route.tags || ''),
+          })),
+        });
       })
-      .catch(() => {});
+      .catch((error) => toast.error(`Gagal memuat pengaturan beranda: ${error.message}`));
   }, []);
 
   const handleChange = (field, value) => {
@@ -51,10 +51,40 @@ export default function SettingsManager() {
     }));
   };
 
+  const addReferenceTrip = () => {
+    setHomeForm((prev) => ({
+      ...prev,
+      routes: [
+        ...prev.routes,
+        {
+          id: `trip-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          title: '',
+          location: '',
+          duration: '',
+          distance: '',
+          recommendedBus: '',
+          terrain: '',
+          description: '',
+          tags: '',
+        },
+      ],
+    }));
+  };
+
+  const removeReferenceTrip = (index) => {
+    setHomeForm((prev) => ({
+      ...prev,
+      routes: prev.routes.filter((_, itemIndex) => itemIndex !== index),
+    }));
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
     setIsSaving(true);
     try {
+      if (homeForm.routes.some((route) => !route.title.trim())) {
+        throw new Error('Isi judul setiap trip referensi sebelum menyimpan.');
+      }
       // Pastikan format nomor WhatsApp internasional (tanpa tanda +, spasi, atau strip)
       let cleanWa = form.whatsapp.replace(/[^0-9]/g, '');
       if (cleanWa.startsWith('0')) {
@@ -332,13 +362,22 @@ export default function SettingsManager() {
             </div>
           </div>
 
-          {/* Section 4: Konten beranda dan rute favorit */}
+          {/* Section 4: Statistik aktual dan trip referensi */}
           <div className="p-6 rounded-3xl bg-surface border border-slate-200/90 shadow-tactile space-y-5">
-            <div>
-              <h3 className="font-display font-bold text-sm text-obsidian">Statistik &amp; Rute Beranda</h3>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h3 className="font-display font-bold text-sm text-obsidian">Statistik &amp; Trip Referensi</h3>
               <p className="text-[11px] text-slate-500">
-                Angka statistik dihitung otomatis dari booking, armada, dan penyewa aktual. Label dan rute dapat diedit.
+                  Angka statistik dihitung dari data operasional. Trip referensi dikelola terpisah dan tidak dihitung sebagai booking.
               </p>
+              </div>
+              <button
+                type="button"
+                onClick={addReferenceTrip}
+                className="inline-flex items-center gap-1.5 self-start rounded-lg bg-cobalt px-3 py-2 text-xs font-bold text-white hover:bg-cobalt-hover"
+              >
+                <Plus className="h-4 w-4" /> Tambah Trip
+              </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -365,20 +404,21 @@ export default function SettingsManager() {
               {homeForm.routes.map((route, index) => (
                 <details key={route.id || index} className="rounded-xl border border-slate-200 bg-white" open={index === 0}>
                   <summary className="cursor-pointer px-4 py-3 text-xs font-bold text-obsidian">
-                    Rute {index + 1}: {route.title || 'Tanpa judul'}
+                    Trip {index + 1}: {route.title || 'Judul belum diisi'}
                   </summary>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-slate-100 p-4 text-xs">
+                  <div className="grid grid-cols-1 gap-3 border-t border-slate-100 p-4 text-xs sm:grid-cols-2">
                     {[
-                      ['title', 'Judul rute'],
+                      ['title', 'Nama trip / tujuan'],
                       ['location', 'Lokasi'],
                       ['duration', 'Durasi'],
-                      ['distance', 'Jarak'],
-                      ['recommendedBus', 'Armada rekomendasi'],
-                      ['terrain', 'Karakter rute'],
+                      ['distance', 'Jarak (opsional)'],
+                      ['recommendedBus', 'Rekomendasi armada'],
+                      ['terrain', 'Karakter medan (opsional)'],
                     ].map(([field, label]) => (
                       <div key={field}>
                         <label className="mb-1 block font-bold text-slate-700">{label}</label>
                         <input
+                          required={field === 'title'}
                           value={route[field] || ''}
                           onChange={(e) => handleHomeChange('routes', index, field, e.target.value)}
                           className="w-full rounded-lg border border-slate-300 px-3 py-2"
@@ -394,18 +434,32 @@ export default function SettingsManager() {
                         className="w-full rounded-lg border border-slate-300 px-3 py-2"
                       />
                     </div>
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block font-bold text-slate-700">Tag (pisahkan dengan garis |)</label>
+                    <div>
+                      <label className="mb-1 block font-bold text-slate-700">Tag (pisahkan dengan |)</label>
                       <input
                         value={route.tags || ''}
                         onChange={(e) => handleHomeChange('routes', index, 'tags', e.target.value)}
                         className="w-full rounded-lg border border-slate-300 px-3 py-2"
-                        placeholder="Populer|Tanjakan|Pemandangan"
+                        placeholder="Wisata|Keluarga|Favorit"
                       />
+                    </div>
+                    <div className="flex items-end justify-end">
+                      <button
+                        type="button"
+                        onClick={() => removeReferenceTrip(index)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 font-bold text-red-600 hover:bg-red-50"
+                      >
+                        <Trash2 className="h-4 w-4" /> Hapus Trip
+                      </button>
                     </div>
                   </div>
                 </details>
               ))}
+              {homeForm.routes.length === 0 && (
+                <p className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-500">
+                  Belum ada trip referensi. Tambahkan trip yang benar-benar ditawarkan perusahaan.
+                </p>
+              )}
             </div>
           </div>
 
