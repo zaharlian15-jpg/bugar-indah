@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { 
   Building2, 
@@ -15,16 +15,43 @@ import {
   Sparkles
 } from 'lucide-react';
 import { getCompanySettings, saveCompanySettings, DEFAULT_SETTINGS } from '../data/catalog';
+import { fetchPublicData, updateAdminHomeContent } from '../api';
 
 export default function SettingsManager() {
   const [form, setForm] = useState(getCompanySettings);
+  const [homeForm, setHomeForm] = useState({
+    statsLabels: [
+      { label: 'Armada Siap Dinas', sub: 'Kondisi operasional armada' },
+      { label: 'Trip Selesai', sub: 'Reservasi berstatus selesai' },
+      { label: 'Mitra Terdaftar', sub: 'Biro & penyewa aktif di spreadsheet' },
+      { label: 'Utilisasi 30 Hari', sub: 'Rata-rata hari terisi armada' },
+    ],
+    routes: [],
+  });
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    fetchPublicData()
+      .then((data) => {
+        if (data.homeContent) setHomeForm(data.homeContent);
+      })
+      .catch(() => {});
+  }, []);
 
   const handleChange = (field, value) => {
     setForm(prev => ({ ...prev, [field]: value }));
   };
 
-  const handleSave = (e) => {
+  const handleHomeChange = (section, index, field, value) => {
+    setHomeForm((prev) => ({
+      ...prev,
+      [section]: prev[section].map((item, itemIndex) => (
+        itemIndex === index ? { ...item, [field]: value } : item
+      )),
+    }));
+  };
+
+  const handleSave = async (e) => {
     e.preventDefault();
     setIsSaving(true);
     try {
@@ -39,8 +66,9 @@ export default function SettingsManager() {
       };
       setForm(updated);
       saveCompanySettings(updated);
-      toast.success('Pengaturan PO Bus & Kontak Berhasil Disimpan!', {
-        description: 'Nomor WhatsApp admin, alamat, dan informasi kontak langsung diperbarui di seluruh web.',
+      await updateAdminHomeContent(homeForm);
+      toast.success('Pengaturan PO, Kontak, dan Beranda Berhasil Disimpan!', {
+        description: 'Data admin, label statistik, dan rute favorit diperbarui.',
       });
     } catch (err) {
       toast.error('Gagal menyimpan pengaturan: ' + err.message);
@@ -301,6 +329,83 @@ export default function SettingsManager() {
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-semibold focus:outline-none focus:ring-2 focus:ring-cobalt"
                 />
               </div>
+            </div>
+          </div>
+
+          {/* Section 4: Konten beranda dan rute favorit */}
+          <div className="p-6 rounded-3xl bg-surface border border-slate-200/90 shadow-tactile space-y-5">
+            <div>
+              <h3 className="font-display font-bold text-sm text-obsidian">Statistik &amp; Rute Beranda</h3>
+              <p className="text-[11px] text-slate-500">
+                Angka statistik dihitung otomatis dari booking, armada, dan penyewa aktual. Label dan rute dapat diedit.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {homeForm.statsLabels.map((stat, index) => (
+                <div key={index} className="rounded-xl border border-slate-200 p-3 space-y-2">
+                  <span className="text-[10px] font-mono font-bold uppercase text-cobalt">Statistik {index + 1}</span>
+                  <input
+                    value={stat.label}
+                    onChange={(e) => handleHomeChange('statsLabels', index, 'label', e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold"
+                    placeholder="Label"
+                  />
+                  <input
+                    value={stat.sub}
+                    onChange={(e) => handleHomeChange('statsLabels', index, 'sub', e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-[11px]"
+                    placeholder="Keterangan"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-3">
+              {homeForm.routes.map((route, index) => (
+                <details key={route.id || index} className="rounded-xl border border-slate-200 bg-white" open={index === 0}>
+                  <summary className="cursor-pointer px-4 py-3 text-xs font-bold text-obsidian">
+                    Rute {index + 1}: {route.title || 'Tanpa judul'}
+                  </summary>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-slate-100 p-4 text-xs">
+                    {[
+                      ['title', 'Judul rute'],
+                      ['location', 'Lokasi'],
+                      ['duration', 'Durasi'],
+                      ['distance', 'Jarak'],
+                      ['recommendedBus', 'Armada rekomendasi'],
+                      ['terrain', 'Karakter rute'],
+                    ].map(([field, label]) => (
+                      <div key={field}>
+                        <label className="mb-1 block font-bold text-slate-700">{label}</label>
+                        <input
+                          value={route[field] || ''}
+                          onChange={(e) => handleHomeChange('routes', index, field, e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                        />
+                      </div>
+                    ))}
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block font-bold text-slate-700">Deskripsi</label>
+                      <textarea
+                        rows={2}
+                        value={route.description || ''}
+                        onChange={(e) => handleHomeChange('routes', index, 'description', e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block font-bold text-slate-700">Tag (pisahkan dengan garis |)</label>
+                      <input
+                        value={route.tags || ''}
+                        onChange={(e) => handleHomeChange('routes', index, 'tags', e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                        placeholder="Populer|Tanjakan|Pemandangan"
+                      />
+                    </div>
+                  </div>
+                </details>
+              ))}
             </div>
           </div>
 

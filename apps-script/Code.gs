@@ -3,8 +3,23 @@ const ADMIN_SESSION_TTL_SECONDS = 21600;
 const ADMIN_PASSWORD_SCHEME = 'pbkdf2-sha256-v1';
 const ADMIN_PASSWORD_ITERATIONS = 100000;
 // Bump this when the backend changes so the deployed version can be checked via action "system.ping".
-const BACKEND_VERSION = '2026-11-23-auth-js-pbkdf2';
+const BACKEND_VERSION = '2026-11-30-home-content-v1';
 const BOOKING_STATUSES = ['Menunggu Konfirmasi', 'Terkonfirmasi', 'Selesai', 'Dibatalkan'];
+const DEFAULT_HOME_CONTENT = {
+  statsLabels: [
+    { label: 'Armada Siap Dinas', sub: 'Kondisi operasional armada' },
+    { label: 'Trip Selesai', sub: 'Reservasi berstatus selesai' },
+    { label: 'Mitra Terdaftar', sub: 'Biro & penyewa aktif di spreadsheet' },
+    { label: 'Utilisasi 30 Hari', sub: 'Rata-rata hari terisi armada' },
+  ],
+  routes: [
+    { id: 'bromo', title: 'Sunrise Bromo & Lautan Pasir', location: 'Probolinggo & Pasuruan', duration: '2 Hari 1 Malam', distance: '~140 km via Tol Gempol', recommendedBus: 'Cocomelon (Avante H8)', terrain: 'Rute Menanjak & Dingin Ekstrem', description: 'Penjemputan tengah malam dari Surabaya/Malang menuju Sukapura Bromo dengan suspensi empuk anti guncangan.', tags: 'Populer|Tanjakan Curam|Pemandangan' },
+    { id: 'ijen-baluran', title: 'Kawah Ijen & Afrika Van Java Baluran', location: 'Banyuwangi & Situbondo', duration: '3 Hari 2 Malam', distance: '~290 km Jalur Pantura', recommendedBus: 'Zotopia (Jetbus 5)', terrain: 'Jalur Tol Trans Jawa + Hutan', description: 'Eksplorasi api biru Ijen dan savana luas Baluran. Bagasi luas menampung ransel hiking dan oleh-oleh khas.', tags: 'Eksotis|Jarak Jauh|Dual AC Ducting' },
+    { id: 'batu-malang', title: 'Wisata Edukasi Kota Batu & Malang', location: 'Kota Batu & Malang Raya', duration: '2 - 3 Hari', distance: '~95 km via Tol Mapan', recommendedBus: 'Zotopia atau Cocomelon', terrain: 'Perbukitan Sejuk & Wisata Keluarga', description: 'Kunjungan Jatim Park 1-3, Museum Angkut, BNS, hingga petik apel dengan interior kabin karaoke Smart TV.', tags: 'Family Gathering|Karaoke On|Full AC' },
+    { id: 'sarangan', title: 'Telaga Sarangan & Tawangmangu', location: 'Magetan & Karanganyar', duration: '2 Hari 1 Malam', distance: '~180 km Jalur Cemorosewu', recommendedBus: 'Cocomelon (Avante H8)', terrain: 'Tanjakan Gunung Lawu', description: 'Menikmati sate kelinci di tepi danau vulkanik Sarangan dengan transmisi kuat serta driver berpengalaman.', tags: 'Pegunungan|Panorama Lawu|Air Suspension' },
+    { id: 'bali-overland', title: 'Ekspedisi Bali Overland Sunset', location: 'Denpasar, Kuta & Bedugul', duration: '4 - 5 Hari', distance: '~430 km via Penyeberangan', recommendedBus: 'Zotopia (Jetbus 5)', terrain: 'Rute Lintas Provinsi & Feri', description: 'Perjalanan panjang santai dengan kursi Alcantara reclining, dispenser kopi/teh, dan charging port di setiap baris.', tags: 'Long Trip|VIP Comfort|Full Entertainment' },
+  ],
+};
 
 function onOpen() {
   SpreadsheetApp.getUi()
@@ -75,7 +90,17 @@ function doGet(e) {
       Image: row.Image,
       Facilities: row.Facilities,
     }));
-    return json({ armada: armada, penyewa: penyewa, booking: bookings });
+    const allBookings = readTable('Booking');
+    const completedTrips = allBookings.filter(row => row.Status === 'Selesai').length;
+    const readyFleet = armada.filter(row => String(row.Status || '').toLowerCase() === 'siap dinas').length;
+    const stats = calculatePublicStats(armada, penyewa, allBookings, completedTrips, readyFleet);
+    return json({
+      armada: armada,
+      penyewa: penyewa,
+      booking: bookings,
+      homeContent: getHomeContent(),
+      publicStats: stats,
+    });
   } catch (error) {
     return json({ ok: false, error: error.message });
   }
@@ -94,7 +119,9 @@ function doPost(e) {
       case 'admin.me':
         return json({ ok: true, user: { email: admin.email, name: 'Admin Trevel' } });
       case 'admin.data':
-        return json({ ok: true, armada: readTable('Armada'), penyewa: readTable('Penyewa'), booking: readTable('Booking') });
+        return json({ ok: true, armada: readTable('Armada'), penyewa: readTable('Penyewa'), booking: readTable('Booking'), homeContent: getHomeContent() });
+      case 'home.update':
+        return json({ ok: true, homeContent: saveHomeContent(data.homeContent) });
       case 'auth.logout':
         CacheService.getScriptCache().remove('admin:' + data.adminToken);
         return json({ ok: true });
@@ -401,6 +428,75 @@ function secureStringEquals(left, right) {
     difference |= a.charCodeAt(i) ^ b.charCodeAt(i);
   }
   return difference === 0;
+}
+
+function getHomeContent() {
+  try {
+    const saved = PropertiesService.getScriptProperties().getProperty('TREVEL_HOME_CONTENT');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      return {
+        statsLabels: (parsed.statsLabels && parsed.statsLabels.length)
+          ? parsed.statsLabels
+          : DEFAULT_HOME_CONTENT.statsLabels,
+        routes: (parsed.routes && parsed.routes.length)
+          ? parsed.routes
+          : DEFAULT_HOME_CONTENT.routes,
+      };
+    }
+  } catch (error) {}
+  return DEFAULT_HOME_CONTENT;
+}
+
+function saveHomeContent(content) {
+  const normalized = content && typeof content === 'object' ? content : {};
+  const statsLabels = Array.isArray(normalized.statsLabels)
+    ? normalized.statsLabels.slice(0, 4).map((item, index) => ({
+        label: String(item.label || DEFAULT_HOME_CONTENT.statsLabels[index].label).trim(),
+        sub: String(item.sub || DEFAULT_HOME_CONTENT.statsLabels[index].sub).trim(),
+      }))
+    : DEFAULT_HOME_CONTENT.statsLabels;
+  const routes = Array.isArray(normalized.routes)
+    ? normalized.routes.slice(0, 10).map((route, index) => ({
+        id: String(route.id || 'route-' + (index + 1)).trim(),
+        title: String(route.title || '').trim(),
+        location: String(route.location || '').trim(),
+        duration: String(route.duration || '').trim(),
+        distance: String(route.distance || '').trim(),
+        recommendedBus: String(route.recommendedBus || '').trim(),
+        terrain: String(route.terrain || '').trim(),
+        description: String(route.description || '').trim(),
+        tags: String(route.tags || '').trim(),
+      })).filter(route => route.title)
+    : DEFAULT_HOME_CONTENT.routes;
+  const saved = { statsLabels: statsLabels, routes: routes };
+  PropertiesService.getScriptProperties().setProperty('TREVEL_HOME_CONTENT', JSON.stringify(saved));
+  return saved;
+}
+
+function calculatePublicStats(armada, penyewa, bookings, completedTrips, readyFleet) {
+  const now = new Date();
+  const horizonEnd = new Date(now.getTime() + 30 * 86400000);
+  let bookedBusDays = 0;
+  bookings.forEach(row => {
+    if (row.Status === 'Dibatalkan') return;
+    const start = row.Tgl_Mulai ? new Date(row.Tgl_Mulai) : null;
+    const end = row.Tgl_Selesai ? new Date(row.Tgl_Selesai) : start;
+    if (!start || isNaN(start.getTime()) || !end || isNaN(end.getTime())) return;
+    const overlapStart = start < now ? now : start;
+    const overlapEnd = end > horizonEnd ? horizonEnd : end;
+    if (overlapEnd >= overlapStart) {
+      bookedBusDays += Math.floor((overlapEnd - overlapStart) / 86400000) + 1;
+    }
+  });
+  const capacity = armada.length * 30;
+  const utilization = capacity ? Math.round((bookedBusDays / capacity) * 100) : 0;
+  return {
+    readyFleet: readyFleet,
+    completedTrips: completedTrips,
+    partnerCount: penyewa.length,
+    utilization: Math.min(100, utilization),
+  };
 }
 
 function readTable(name) {

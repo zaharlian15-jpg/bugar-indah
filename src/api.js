@@ -236,7 +236,8 @@ async function createSheetBooking(payload, source) {
 // ------------------------------------------------------------------
 
 export async function fetchPublicData() {
-  const result = mapDatabaseResponse(await fetchDatabase());
+  const raw = await fetchDatabase();
+  const result = mapDatabaseResponse(raw);
   return {
     fleet: result.fleet,
     partners: (result.partners?.length ? result.partners : PARTNERS_DATA).map(({ id, name, tier }) => ({
@@ -250,6 +251,8 @@ export async function fetchPublicData() {
       endDate,
       status,
     })),
+    homeContent: raw.homeContent,
+    publicStats: raw.publicStats,
   };
 }
 
@@ -311,7 +314,16 @@ export async function fetchAdminMe() {
 }
 
 export async function fetchAdminData() {
-  return mapDatabaseResponse(await adminAction('admin.data'));
+  const raw = await adminAction('admin.data');
+  return {
+    ...mapDatabaseResponse(raw),
+    homeContent: raw.homeContent,
+  };
+}
+
+export async function updateAdminHomeContent(homeContent) {
+  const result = await adminAction('home.update', { homeContent });
+  return result.homeContent;
 }
 
 export async function createAdminBooking(payload) {
