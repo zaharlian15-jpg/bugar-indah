@@ -163,6 +163,16 @@ export default function BookingForm({
     }
   };
 
+  const openPartnerHelp = () => {
+    const targetPhone = String(company.whatsapp || '').replace(/[^0-9]/g, '');
+    if (!targetPhone) {
+      toast.error('Nomor WhatsApp Admin belum diatur.');
+      return;
+    }
+    const message = `Halo Admin ${company.name || 'Trevel'}, saya sedang mengisi reservasi dan butuh bantuan memilih atau mendaftarkan biro.`;
+    window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+  };
+
   // Destination autocomplete recommendations
   const destinationSuggestions = [
     'Kawah Ijen & TN Baluran, Banyuwangi',
@@ -530,7 +540,9 @@ Mohon konfirmasi ketersediaan armada dan penawaran harga finalnya. Terima kasih!
                       }
                     }}
                   >
-                    <option value="">-- Pilih Biro / Rekanan Terdaftar --</option>
+                    <option value="">
+                      {partners.length ? '-- Pilih Biro / Rekanan Terdaftar --' : '-- Belum ada biro aktif --'}
+                    </option>
                     {partners.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} {p.city ? `— ${p.city}` : ''} {p.tier ? `(${p.tier})` : ''}
@@ -538,6 +550,22 @@ Mohon konfirmasi ketersediaan armada dan penawaran harga finalnya. Terima kasih!
                     ))}
                     <option value="NEW">+ Biro Baru / Instansi / Rombongan Lainnya (Ketik Manual)</option>
                   </select>
+                </div>
+
+                <div className="flex flex-col gap-2 rounded-xl border border-blue-100 bg-blue-50/70 p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-xs text-slate-600">
+                    {partners.length
+                      ? 'Biro yang disembunyikan admin tidak muncul di daftar reservasi.'
+                      : 'Belum ada biro aktif. Kamu bisa isi nama manual atau bertanya ke Admin.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={openPartnerHelp}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-50"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Bingung? Tanya via WhatsApp
+                  </button>
                 </div>
 
                 {/* Input Manual Nama Biro jika memilih NEW atau belum memilih di dropdown */}

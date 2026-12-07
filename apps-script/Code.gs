@@ -2,8 +2,11 @@ const TZ = Session.getScriptTimeZone();
 const ADMIN_SESSION_TTL_SECONDS = 21600;
 const ADMIN_PASSWORD_SCHEME = 'pbkdf2-sha256-v1';
 const ADMIN_PASSWORD_ITERATIONS = 100000;
+const PARTNER_VISIBILITY_PROPERTY = 'HIDDEN_PARTNER_IDS';
+const PARTNER_VISIBILITY_INITIALIZED_PROPERTY = 'PARTNER_VISIBILITY_INITIALIZED';
+const PARTNER_ARCHIVE_PROPERTY = 'ARCHIVED_PARTNER_IDS';
 // Bump this when the backend changes so the deployed version can be checked via action "system.ping".
-const BACKEND_VERSION = '2026-12-07-fleet-gallery-v2';
+const BACKEND_VERSION = '2026-12-07-partner-management-v2';
 const BOOKING_STATUSES = ['Menunggu Konfirmasi', 'Terkonfirmasi', 'Selesai', 'Dibatalkan'];
 const DEFAULT_HOME_CONTENT = {
   statsLabels: [
@@ -106,12 +109,16 @@ function doGet(e) {
     const completedTrips = allBookings.filter(row => row.Status === 'Selesai').length;
     const readyFleet = armada.filter(row => String(row.Status || '').toLowerCase() === 'siap dinas').length;
     const stats = calculatePublicStats(armada, penyewa, allBookings, completedTrips, readyFleet);
+    const partnerVisibility = getPartnerVisibilityState();
     return json({
       armada: armada,
       penyewa: penyewa,
       booking: bookings,
       homeContent: getHomeContent(),
       publicStats: stats,
+      hiddenPartnerIds: partnerVisibility.hiddenPartnerIds,
+      archivedPartnerIds: partnerVisibility.archivedPartnerIds,
+      partnerVisibilityInitialized: partnerVisibility.initialized,
     });
   } catch (error) {
     return json({ ok: false, error: error.message });
@@ -131,7 +138,17 @@ function doPost(e) {
       case 'admin.me':
         return json({ ok: true, user: { email: admin.email, name: 'Admin Trevel' } });
       case 'admin.data':
-        return json({ ok: true, armada: readTable('Armada'), penyewa: readTable('Penyewa'), booking: readTable('Booking'), homeContent: getHomeContent() });
+        const partnerVisibility = getPartnerVisibilityState();
+        return json({
+          ok: true,
+          armada: readTable('Armada'),
+          penyewa: readTable('Penyewa'),
+          booking: readTable('Booking'),
+          homeContent: getHomeContent(),
+          hiddenPartnerIds: partnerVisibility.hiddenPartnerIds,
+          archivedPartnerIds: partnerVisibility.archivedPartnerIds,
+          partnerVisibilityInitialized: partnerVisibility.initialized,
+        });
       case 'home.update':
         return json({ ok: true, homeContent: saveHomeContent(data.homeContent) });
       case 'auth.logout':
@@ -141,6 +158,14 @@ function doPost(e) {
         return updateBooking(data);
       case 'booking.delete':
         return deleteBooking(data);
+      case 'partner.create':
+        return createPartner(data);
+      case 'partner.update':
+        return updatePartner(data);
+      case 'partner.visibility.update':
+        return updatePartnerVisibility(data);
+      case 'partner.archive.update':
+        return updatePartnerArchive(data);
       case 'fleet.create':
         return createFleet(data);
       case 'fleet.update':
@@ -693,6 +718,100 @@ function resolvePartner(data) {
   };
   appendRecord(getSheet('Penyewa'), newPartner);
   return newPartner;
+}
+
+function normalizePartner(data, existingId) {
+  const name = String(data.Nama_Biro || '').trim();
+  if (!name) throw new Error('Nama biro wajib diisi.');
+  if (name.length > 120) throw new Error('Nama biro maksimal 120 karakter.');
+
+  const duplicate = readTable('Penyewa').find(row =>
+    String(row.ID_Penyewa) !== String(existingId || '') &&
+    String(row.Nama_Biro || '').trim().toLowerCase() === name.toLowerCase()
+  );
+  if (duplicate) throw new Error('Biro dengan nama tersebut sudah terdaftar.');
+
+  return {
+    Nama_Biro: name,
+    Nama_PIC: String(data.Nama_PIC || '').trim().slice(0, 120),
+    No_Telepon: String(data.No_Telepon || '').trim().slice(0, 40),
+    Email: String(data.Email || '').trim().slice(0, 160),
+    Alamat: String(data.Alamat || '').trim().slice(0, 200),
+  };
+}
+
+function createPartner(data) {
+  return withScriptLock(function() {
+    const sheet = getSheet('Penyewa');
+    ensureHeaders(sheet, ['ID_Penyewa', 'Nama_Biro', 'Nama_PIC', 'No_Telepon', 'Email', 'Alamat']);
+    const partner = normalizePartner(data);
+    const id = nextId('Penyewa', 'ID_Penyewa');
+    appendRecord(sheet, Object.assign({ ID_Penyewa: id }, partner));
+    return json({ ok: true, partner: findRecord('Penyewa', 'ID_Penyewa', id) });
+  });
+}
+
+function updatePartner(data) {
+  return withScriptLock(function() {
+    const id = data.ID_Penyewa;
+    const sheet = getSheet('Penyewa');
+    ensureHeaders(sheet, ['ID_Penyewa', 'Nama_Biro', 'Nama_PIC', 'No_Telepon', 'Email', 'Alamat']);
+    if (!findRecord('Penyewa', 'ID_Penyewa', id)) throw new Error('Biro tidak ditemukan.');
+    const partner = normalizePartner(data, id);
+    updateRecord(sheet, 'ID_Penyewa', id, partner);
+    return json({ ok: true, partner: findRecord('Penyewa', 'ID_Penyewa', id) });
+  });
+}
+
+function getPartnerVisibilityState() {
+  const properties = PropertiesService.getScriptProperties();
+  const raw = properties.getProperty(PARTNER_VISIBILITY_PROPERTY);
+  const archivedRaw = properties.getProperty(PARTNER_ARCHIVE_PROPERTY);
+  const hiddenIds = raw ? JSON.parse(raw) : [];
+  const archivedIds = archivedRaw ? JSON.parse(archivedRaw) : [];
+  if (!Array.isArray(hiddenIds) || hiddenIds.some(id => typeof id !== 'string')) {
+    throw new Error('Daftar biro tersembunyi di Script Properties tidak valid.');
+  }
+  if (!Array.isArray(archivedIds) || archivedIds.some(id => typeof id !== 'string')) {
+    throw new Error('Daftar arsip biro di Script Properties tidak valid.');
+  }
+  return {
+    hiddenPartnerIds: Array.from(new Set(hiddenIds)),
+    archivedPartnerIds: Array.from(new Set(archivedIds)),
+    initialized: properties.getProperty(PARTNER_VISIBILITY_INITIALIZED_PROPERTY) === 'true',
+  };
+}
+
+function updatePartnerVisibility(data) {
+  return withScriptLock(function() {
+    if (!Array.isArray(data.hiddenPartnerIds) || data.hiddenPartnerIds.some(id => typeof id !== 'string')) {
+      throw new Error('Daftar biro tersembunyi tidak valid.');
+    }
+    const hiddenIds = Array.from(new Set(data.hiddenPartnerIds));
+    const knownIds = new Set(readTable('Penyewa').map(row => String(row.ID_Penyewa)));
+    const unknownIds = hiddenIds.filter(id => !knownIds.has(id));
+    if (unknownIds.length) throw new Error('Daftar berisi biro yang tidak terdaftar di GSheet.');
+    const properties = PropertiesService.getScriptProperties();
+    properties.setProperties({
+      [PARTNER_VISIBILITY_PROPERTY]: JSON.stringify(hiddenIds),
+      [PARTNER_VISIBILITY_INITIALIZED_PROPERTY]: 'true',
+    });
+    return json({ ok: true, hiddenPartnerIds: hiddenIds, partnerVisibilityInitialized: true });
+  });
+}
+
+function updatePartnerArchive(data) {
+  return withScriptLock(function() {
+    if (!Array.isArray(data.archivedPartnerIds) || data.archivedPartnerIds.some(id => typeof id !== 'string')) {
+      throw new Error('Daftar arsip biro tidak valid.');
+    }
+    const archivedIds = Array.from(new Set(data.archivedPartnerIds));
+    const knownIds = new Set(readTable('Penyewa').map(row => String(row.ID_Penyewa)));
+    const unknownIds = archivedIds.filter(id => !knownIds.has(id));
+    if (unknownIds.length) throw new Error('Daftar arsip berisi biro yang tidak terdaftar di GSheet.');
+    PropertiesService.getScriptProperties().setProperty(PARTNER_ARCHIVE_PROPERTY, JSON.stringify(archivedIds));
+    return json({ ok: true, archivedPartnerIds: archivedIds });
+  });
 }
 
 function updateBooking(data) {

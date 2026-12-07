@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {
   fetchAdminMe, fetchAdminData, createAdminBooking, updateAdminBooking, deleteAdminBooking,
+  createAdminPartner, updateAdminPartner, updateAdminPartnerVisibility, updateAdminPartnerArchive,
   createAdminFleet, updateAdminFleet, deleteAdminFleet
 } from '../api';
 import AdminLogin from './AdminLogin';
@@ -21,7 +22,11 @@ import FleetManager from './FleetManager';
 import PartnerManager from './PartnerManager';
 import SettingsManager from './SettingsManager';
 import { useCompanySettings } from '../data/catalog';
-import { getVisiblePartners, useHiddenPartnerIds } from '../data/partnerVisibility';
+import {
+  clearLegacyHiddenPartnerIds,
+  getLegacyHiddenPartnerIds,
+  getVisiblePartners,
+} from '../data/partnerVisibility';
 import { ADMIN_ROUTE } from './route';
 
 const NAV = [
@@ -108,7 +113,7 @@ function AdminGate() {
 function AdminShell({ me }) {
   const queryClient = useQueryClient();
   const company = useCompanySettings();
-  const [hiddenPartnerIds, setHiddenPartnerIds] = useHiddenPartnerIds();
+  const visibilityMigrationStarted = useRef(false);
   const [active, setActive] = useState('dashboard');
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -120,7 +125,9 @@ function AdminShell({ me }) {
 
   const fleet = data?.fleet || [];
   const partners = data?.partners || [];
-  const activePartners = getVisiblePartners(partners, hiddenPartnerIds);
+  const hiddenPartnerIds = data?.hiddenPartnerIds || [];
+  const archivedPartnerIds = data?.archivedPartnerIds || [];
+  const activePartners = getVisiblePartners(partners, hiddenPartnerIds, archivedPartnerIds);
   const bookings = data?.bookings || [];
   const activeBookings = bookings.filter((b) => b.status !== 'Dibatalkan');
   const pendingCount = bookings.filter((b) => b.status === 'Menunggu Konfirmasi').length;
@@ -156,6 +163,41 @@ function AdminShell({ me }) {
     mutationFn: createAdminBooking,
     onSettled: invalidate,
   });
+
+  const createPartnerMutation = useMutation({
+    mutationFn: createAdminPartner,
+    onSettled: invalidate,
+  });
+
+  const updatePartnerMutation = useMutation({
+    mutationFn: ({ id, partner }) => updateAdminPartner(id, partner),
+    onSettled: invalidate,
+  });
+
+  const partnerVisibilityMutation = useMutation({
+    mutationFn: updateAdminPartnerVisibility,
+    onSuccess: clearLegacyHiddenPartnerIds,
+    onSettled: invalidate,
+  });
+
+  const partnerArchiveMutation = useMutation({
+    mutationFn: updateAdminPartnerArchive,
+    onSettled: invalidate,
+  });
+
+  useEffect(() => {
+    if (!data || data.partnerVisibilityInitialized || visibilityMigrationStarted.current) return;
+    visibilityMigrationStarted.current = true;
+    try {
+      const registeredIds = new Set(partners.map((partner) => String(partner.id)));
+      const legacyIds = getLegacyHiddenPartnerIds().filter((id) => registeredIds.has(id));
+      partnerVisibilityMutation.mutateAsync(legacyIds).catch((error) => {
+        toast.error(`Gagal memindahkan pengaturan biro tersembunyi: ${error.message}`);
+      });
+    } catch (error) {
+      toast.error(`Gagal membaca pengaturan biro tersembunyi lama: ${error.message}`);
+    }
+  }, [data, partners, partnerVisibilityMutation.mutateAsync]);
 
   const createFleetMutation = useMutation({
     mutationFn: createAdminFleet,
@@ -395,7 +437,11 @@ function AdminShell({ me }) {
                   <PartnerManager
                     partners={partners}
                     hiddenPartnerIds={hiddenPartnerIds}
-                    onHiddenPartnerIdsChange={setHiddenPartnerIds}
+                    archivedPartnerIds={archivedPartnerIds}
+                    onHiddenPartnerIdsChange={(ids) => partnerVisibilityMutation.mutateAsync(ids)}
+                    onArchivePartnerIdsChange={(ids) => partnerArchiveMutation.mutateAsync(ids)}
+                    onCreatePartner={(partner) => createPartnerMutation.mutateAsync(partner)}
+                    onUpdatePartner={(id, partner) => updatePartnerMutation.mutateAsync({ id, partner })}
                   />
                 )}
                 {active === 'baru' && (

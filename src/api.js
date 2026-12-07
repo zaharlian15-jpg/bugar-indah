@@ -5,6 +5,7 @@ export { FLEET_DATA, PARTNERS_DATA, BOOKING_STATUSES };
 const TIMEOUT_MS = 8000;
 // Login hashes the password server-side and may hit an Apps Script cold start.
 const LOGIN_TIMEOUT_MS = 30000;
+const PARTNER_SAVE_TIMEOUT_MS = 30000;
 const FLEET_SAVE_TIMEOUT_MS = 120000;
 const ADMIN_TOKEN_KEY = 'trevel_admin_token';
 const GAS_ENDPOINT = 'https://script.google.com/macros/s/AKfycbyC_HL9OCpFFWSvKDbIEs9DP8Eewu-zjZk7kQrZALf6QghwewCF_n8yZQcnY8OYDJSo/exec';
@@ -151,6 +152,7 @@ function mapDatabaseResponse(data) {
     name: row.Nama_Biro || 'Penyewa',
     pic: row.Nama_PIC || '',
     phone: row.No_Telepon || '',
+    email: row.Email || '',
     city: row.Alamat || '',
     tier: 'Mitra Reguler',
     totalTrips: 0,
@@ -191,7 +193,15 @@ function mapDatabaseResponse(data) {
       adminNotes: row.Catatan_Admin || '',
     };
   });
-  return { fleet: fleet.length ? fleet : FLEET_DATA, partners, bookings, lastSync: new Date().toISOString() };
+  return {
+    fleet: fleet.length ? fleet : FLEET_DATA,
+    partners,
+    bookings,
+    hiddenPartnerIds: Array.isArray(data.hiddenPartnerIds) ? data.hiddenPartnerIds.map(String) : [],
+    archivedPartnerIds: Array.isArray(data.archivedPartnerIds) ? data.archivedPartnerIds.map(String) : [],
+    partnerVisibilityInitialized: data.partnerVisibilityInitialized === true,
+    lastSync: new Date().toISOString(),
+  };
 }
 
 function getDayNumber(value) {
@@ -293,11 +303,14 @@ export async function fetchPublicData() {
   const result = mapDatabaseResponse(raw);
   return {
     fleet: result.fleet,
-    partners: (result.partners?.length ? result.partners : PARTNERS_DATA).map(({ id, name, tier }) => ({
+    partners: result.partners.map(({ id, name, tier }) => ({
       id,
       name,
       tier,
     })),
+    hiddenPartnerIds: result.hiddenPartnerIds,
+    archivedPartnerIds: result.archivedPartnerIds,
+    partnerVisibilityInitialized: result.partnerVisibilityInitialized,
     blocked: result.bookings.map(({ busId, startDate, endDate, status }) => ({
       busId,
       startDate,
@@ -395,6 +408,26 @@ export async function updateAdminBooking(id, updates) {
 
 export async function deleteAdminBooking(id) {
   return adminAction('booking.delete', { ID_Booking: id });
+}
+
+export async function createAdminPartner(partner) {
+  return adminAction('partner.create', partner, PARTNER_SAVE_TIMEOUT_MS);
+}
+
+export async function updateAdminPartner(id, partner) {
+  return adminAction(
+    'partner.update',
+    { ID_Penyewa: id, ...partner },
+    PARTNER_SAVE_TIMEOUT_MS
+  );
+}
+
+export async function updateAdminPartnerVisibility(hiddenPartnerIds) {
+  return adminAction('partner.visibility.update', { hiddenPartnerIds }, PARTNER_SAVE_TIMEOUT_MS);
+}
+
+export async function updateAdminPartnerArchive(archivedPartnerIds) {
+  return adminAction('partner.archive.update', { archivedPartnerIds }, PARTNER_SAVE_TIMEOUT_MS);
 }
 
 function toSheetFleet(bus) {
