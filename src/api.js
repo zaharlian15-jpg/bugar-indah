@@ -6,7 +6,7 @@ const TIMEOUT_MS = 8000;
 // Login hashes the password server-side and may hit an Apps Script cold start.
 const LOGIN_TIMEOUT_MS = 30000;
 const ADMIN_TOKEN_KEY = 'trevel_admin_token';
-const GAS_ENDPOINT = 'https://script.google.com/macros/s/AKfycbz33k_03uBtBRj7Z1Rk3Mj6N0Aq8Dp2zH7_BTzKahMhxMUaNb_mAd-kTkWnHEQGGvH9/exec';
+const GAS_ENDPOINT = 'https://script.google.com/macros/s/AKfycbzhdIh01Cx8MP4oOxMVOST4hjQpnMF_qEe5iJ6A7au0ewpUZg1PHsabawi5_oLmBvWB/exec';
 
 // Error kinds let the UI tell a slow backend, a blocked request and bad credentials apart.
 export const API_ERROR = {
