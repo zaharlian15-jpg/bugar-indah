@@ -7,6 +7,7 @@ import BookingForm from './components/BookingForm';
 import TrackingView from './components/TrackingView';
 import { fetchPublicData, submitPublicBooking, FLEET_DATA, PARTNERS_DATA } from './api';
 import { useCompanySettings } from './data/catalog';
+import { getVisiblePartners, useHiddenPartnerIds } from './data/partnerVisibility';
 import { Bus, MapPin } from 'lucide-react';
 import { ADMIN_ROUTE } from './admin/route';
 
@@ -36,6 +37,7 @@ export function FullScreenLoader({ label }) {
 function PublicSite() {
   const queryClient = useQueryClient();
   const company = useCompanySettings();
+  const [hiddenPartnerIds] = useHiddenPartnerIds();
   const urlParams = new URLSearchParams(window.location.search);
   const initialTrackingToken = urlParams.get('lacak') || urlParams.get('track') || '';
 
@@ -74,7 +76,7 @@ function PublicSite() {
   };
 
   const fleet = data?.fleet || FLEET_DATA;
-  const partners = data?.partners || PARTNERS_DATA;
+  const partners = getVisiblePartners(data?.partners || PARTNERS_DATA, hiddenPartnerIds);
   const blocked = data?.blocked || [];
 
   return (

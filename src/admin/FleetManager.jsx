@@ -13,8 +13,7 @@ const emptyFleetForm = {
   year: new Date().getFullYear(),
   tagline: '',
   colorHex: '#1D4ED8',
-  image: '',
-  imageUpload: null,
+  images: [],
   facilitiesText: '',
 };
 
@@ -70,8 +69,9 @@ function formFromBus(bus) {
     year: bus.year || new Date().getFullYear(),
     tagline: bus.tagline || '',
     colorHex: bus.colorHex || '#1D4ED8',
-    image: bus.image || '',
-    imageUpload: null,
+    images: (bus.images?.length ? bus.images : (bus.image ? [bus.image] : []))
+      .slice(0, 4)
+      .map((url) => ({ url, preview: '', upload: null })),
     facilitiesText: (bus.facilities || []).join('\n'),
   };
 }
@@ -89,21 +89,18 @@ function toFleetPayload(form) {
 export default function FleetManager({ fleet = [], onCreate, onUpdate, onDelete }) {
   const [selected, setSelected] = useState(undefined);
   const [form, setForm] = useState(emptyFleetForm);
-  const [imagePreview, setImagePreview] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   const openCreate = () => {
     setSelected(null);
     setForm(emptyFleetForm);
-    setImagePreview('');
     setError('');
   };
 
   const openEdit = (bus) => {
     setSelected(bus);
     setForm(formFromBus(bus));
-    setImagePreview('');
     setError('');
   };
 
@@ -114,23 +111,54 @@ export default function FleetManager({ fleet = [], onCreate, onUpdate, onDelete 
 
   const updateField = (event) => {
     const { name, value } = event.target;
-    setForm((current) => ({ ...current, [name]: value, ...(name === 'image' ? { imageUpload: null } : {}) }));
-    if (name === 'image') setImagePreview('');
+    setForm((current) => ({ ...current, [name]: value }));
   };
 
-  const handleImageFile = async (event) => {
+  const handleImageFile = async (index, event) => {
     const file = event.target.files?.[0];
     if (!file) return;
     setError('');
     try {
       const result = await compressImageFile(file);
-      setForm((current) => ({ ...current, imageUpload: result.upload }));
-      setImagePreview(result.preview);
+      setForm((current) => ({
+        ...current,
+        images: current.images.map((image, imageIndex) => (
+          imageIndex === index
+            ? { ...image, preview: result.preview, upload: result.upload }
+            : image
+        )),
+      }));
     } catch (imageError) {
       setError(imageError.message || 'Foto gagal diproses.');
     } finally {
       event.target.value = '';
     }
+  };
+
+  const updateImageUrl = (index, url) => {
+    setForm((current) => ({
+      ...current,
+      images: current.images.map((image, imageIndex) => (
+        imageIndex === index ? { ...image, url, preview: '', upload: null } : image
+      )),
+    }));
+  };
+
+  const addImageSlot = () => {
+    if (form.images.length >= 4) return;
+    setForm((current) => ({
+      ...current,
+      images: [...current.images, { url: '', preview: '', upload: null }],
+    }));
+  };
+
+  const removeImageSlot = (index) => {
+    const image = form.images[index];
+    if (image?.url && !window.confirm('Hapus slide ini? Foto Drive akan dihapus permanen jika tidak lagi dipakai armada atau slide lain setelah disimpan.')) return;
+    setForm((current) => ({
+      ...current,
+      images: current.images.filter((_, imageIndex) => imageIndex !== index),
+    }));
   };
 
   const submit = async (event) => {
@@ -167,8 +195,9 @@ export default function FleetManager({ fleet = [], onCreate, onUpdate, onDelete 
     ['chassis', 'Sasis', 'text', false],
     ['year', 'Tahun', 'number', false],
     ['tagline', 'Tagline', 'text', false],
-    ['image', 'URL foto', 'url', false],
   ];
+
+  const hasPendingImageUpload = form.images.some((image) => image.upload);
 
   return (
     <div className="py-8 space-y-6">
@@ -203,8 +232,8 @@ export default function FleetManager({ fleet = [], onCreate, onUpdate, onDelete 
               <tr key={bus.databaseId || bus.id}>
                 <td className="px-4 py-4">
                   <div className="flex items-center gap-3">
-                    {bus.image ? (
-                      <img src={bus.image} alt={bus.name} className="h-12 w-16 rounded-md border border-slate-200 object-cover" onError={(event) => { event.currentTarget.style.display = 'none'; }} />
+                    {(bus.images?.[0] || bus.image) ? (
+                      <img src={bus.images?.[0] || bus.image} alt={bus.name} className="h-12 w-16 rounded-md border border-slate-200 object-cover" onError={(event) => { event.currentTarget.style.display = 'none'; }} />
                     ) : (
                       <span className="flex h-12 w-16 items-center justify-center rounded-md bg-slate-100" style={{ color: bus.colorHex }}><Bus className="h-4 w-4" /></span>
                     )}
@@ -244,27 +273,68 @@ export default function FleetManager({ fleet = [], onCreate, onUpdate, onDelete 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {fields.map(([name, label, type, required]) => (
                 <label key={name} className="space-y-1.5">
-                  <span className="text-xs font-bold text-slate-700">{name === 'image' ? 'URL gambar publik' : label}</span>
+                  <span className="text-xs font-bold text-slate-700">{label}</span>
                   <input name={name} type={type} required={required} min={type === 'number' ? 1 : undefined} value={form[name]} onChange={updateField} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-cobalt focus:outline-none focus:ring-2 focus:ring-cobalt/20" />
-                  {name === 'image' && <span className="block text-[11px] text-caption">Tempel URL publik atau pilih file foto di bawah.</span>}
                 </label>
               ))}
-              <label className="space-y-1.5 sm:col-span-2">
-                <span className="text-xs font-bold text-slate-700">Upload foto dari perangkat</span>
-                <span className="flex items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 py-3 text-sm text-slate-600">
-                  <ImagePlus className="h-4 w-4 text-cobalt" />
-                  <span className="flex-1">JPG, PNG, atau WebP; otomatis dikompres</span>
-                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleImageFile} className="max-w-[190px] text-xs file:mr-2 file:rounded-md file:border-0 file:bg-slate-100 file:px-2 file:py-1.5 file:font-semibold" />
-                </span>
-              </label>
-              <div className="sm:col-span-2">
-                <div className="mb-1.5 text-xs font-bold text-slate-700">Pratinjau foto katalog</div>
-                {imagePreview || form.image ? (
-                  <img src={imagePreview || form.image} alt="Pratinjau foto bus" className="h-48 w-full rounded-lg border border-slate-200 bg-slate-100 object-cover" onError={(event) => { event.currentTarget.alt = 'URL gambar tidak dapat dimuat'; }} />
+              <div className="space-y-3 sm:col-span-2">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <div className="text-xs font-bold text-slate-700">Foto katalog ({form.images.length}/4 slide)</div>
+                    <p className="mt-1 text-[11px] text-caption">Pilih foto pengganti pada slide yang ingin diubah, atau tambahkan slide baru.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addImageSlot}
+                    disabled={form.images.length >= 4}
+                    className="inline-flex items-center justify-center gap-1.5 self-start rounded-lg border border-cobalt/30 px-3 py-2 text-xs font-bold text-cobalt hover:bg-cobalt/5 disabled:cursor-not-allowed disabled:opacity-50 sm:self-auto"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Tambahkan foto
+                  </button>
+                </div>
+                {form.images.length ? (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {form.images.map((image, index) => (
+                      <div key={index} className="space-y-3 rounded-xl border border-slate-200 p-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-obsidian">Slide {index + 1}</span>
+                          <button
+                            type="button"
+                            onClick={() => removeImageSlot(index)}
+                            title={`Hapus slide ${index + 1}`}
+                            className="rounded-md border border-rose-200 p-1.5 text-rose-700 hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        {image.preview || image.url ? (
+                          <img src={image.preview || image.url} alt={`Pratinjau slide ${index + 1}`} className="h-36 w-full rounded-lg border border-slate-200 bg-slate-100 object-cover" onError={(event) => { event.currentTarget.alt = 'URL gambar tidak dapat dimuat'; }} />
+                        ) : (
+                          <div className="flex h-36 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-xs text-slate-500">Belum ada foto untuk slide ini</div>
+                        )}
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-semibold text-slate-600">URL foto (opsional)</span>
+                          <input type="url" value={image.url} onChange={(event) => updateImageUrl(index, event.target.value)} placeholder="https://..." className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs" />
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-semibold text-slate-600">Unggah atau ganti foto slide</span>
+                          <span className="flex items-center gap-2 rounded-lg border border-dashed border-slate-300 px-2.5 py-2 text-xs text-slate-600">
+                            <ImagePlus className="h-4 w-4 shrink-0 text-cobalt" />
+                            <span className="flex-1">JPG, PNG, atau WebP</span>
+                            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => handleImageFile(index, event)} className="max-w-[150px] text-[10px] file:mr-1 file:rounded-md file:border-0 file:bg-slate-100 file:px-2 file:py-1 file:font-semibold" />
+                          </span>
+                        </label>
+                        {image.upload && <p className="text-[10px] font-semibold text-emerald-700">Foto pengganti siap diunggah saat disimpan.</p>}
+                      </div>
+                    ))}
+                  </div>
                 ) : (
-                  <div className="flex h-32 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-xs text-slate-500">Belum ada URL gambar</div>
+                  <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-xs text-slate-500">
+                    Belum ada foto. Klik “Tambahkan foto” untuk membuat slide pertama.
+                  </div>
                 )}
-                {form.imageUpload && <p className="mt-1.5 text-[11px] font-semibold text-emerald-700">Foto baru siap diunggah ke Google Drive saat disimpan.</p>}
+                <p className="text-[10px] text-slate-500">Saat disimpan, foto di folder Trevel Bus Images yang tidak dipakai armada atau slide mana pun dihapus permanen, termasuk file yatim. Tindakan ini tidak dapat dibatalkan.</p>
               </div>
               <label className="space-y-1.5">
                 <span className="text-xs font-bold text-slate-700">Status</span>
@@ -287,7 +357,7 @@ export default function FleetManager({ fleet = [], onCreate, onUpdate, onDelete 
             {error && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">{error}</div>}
             <footer className="flex justify-end gap-2 border-t border-slate-200 pt-4">
               <button type="button" onClick={closeForm} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700">Batal</button>
-              <button type="submit" disabled={saving} className="rounded-lg bg-cobalt px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60">{saving ? 'Menyimpan...' : 'Simpan armada'}</button>
+              <button type="submit" disabled={saving} className="rounded-lg bg-cobalt px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60">{saving ? (hasPendingImageUpload ? 'Menyimpan foto ke Drive...' : 'Menyimpan...') : 'Simpan armada'}</button>
             </footer>
           </form>
         </div>

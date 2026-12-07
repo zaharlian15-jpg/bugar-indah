@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { clearLocalAdminSession, hasLocalAdminSession, logoutAdmin } from '../api';
 import {
   LayoutDashboard, Ticket, CalendarRange, BarChart3, PlusCircle,
-  LogOut, RefreshCw, Bus, ExternalLink, Menu, X, ShieldAlert, Settings
+  LogOut, RefreshCw, Bus, ExternalLink, Menu, X, ShieldAlert, Settings, Building2
 } from 'lucide-react';
 import {
   fetchAdminMe, fetchAdminData, createAdminBooking, updateAdminBooking, deleteAdminBooking,
@@ -18,14 +18,17 @@ import ScheduleView from '../components/ScheduleView';
 import ExecutiveRecap from '../components/ExecutiveRecap';
 import BookingForm from '../components/BookingForm';
 import FleetManager from './FleetManager';
+import PartnerManager from './PartnerManager';
 import SettingsManager from './SettingsManager';
 import { useCompanySettings } from '../data/catalog';
+import { getVisiblePartners, useHiddenPartnerIds } from '../data/partnerVisibility';
 import { ADMIN_ROUTE } from './route';
 
 const NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'reservasi', label: 'Reservasi', icon: Ticket, countKey: 'pending' },
   { id: 'armada', label: 'Katalog Bus', icon: Bus },
+  { id: 'biro', label: 'Manajemen Biro', icon: Building2 },
   { id: 'baru', label: 'Input Reservasi', icon: PlusCircle },
   { id: 'jadwal', label: 'Jadwal Armada', icon: CalendarRange },
   { id: 'laporan', label: 'Laporan Eksekutif', icon: BarChart3 },
@@ -105,6 +108,7 @@ function AdminGate() {
 function AdminShell({ me }) {
   const queryClient = useQueryClient();
   const company = useCompanySettings();
+  const [hiddenPartnerIds, setHiddenPartnerIds] = useHiddenPartnerIds();
   const [active, setActive] = useState('dashboard');
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -116,6 +120,7 @@ function AdminShell({ me }) {
 
   const fleet = data?.fleet || [];
   const partners = data?.partners || [];
+  const activePartners = getVisiblePartners(partners, hiddenPartnerIds);
   const bookings = data?.bookings || [];
   const activeBookings = bookings.filter((b) => b.status !== 'Dibatalkan');
   const pendingCount = bookings.filter((b) => b.status === 'Menunggu Konfirmasi').length;
@@ -154,21 +159,30 @@ function AdminShell({ me }) {
 
   const createFleetMutation = useMutation({
     mutationFn: createAdminFleet,
-    onSuccess: () => toast.success('Armada berhasil ditambahkan.'),
+    onSuccess: (result) => {
+      toast.success('Armada berhasil ditambahkan.');
+      if (result.cleanupWarnings?.length) toast.warning(result.cleanupWarnings.join(' '));
+    },
     onError: (error) => toast.error(error.message),
     onSettled: invalidate,
   });
 
   const updateFleetMutation = useMutation({
     mutationFn: ({ id, bus }) => updateAdminFleet(id, bus),
-    onSuccess: () => toast.success('Data armada berhasil diperbarui.'),
+    onSuccess: (result) => {
+      toast.success('Data armada berhasil diperbarui.');
+      if (result.cleanupWarnings?.length) toast.warning(result.cleanupWarnings.join(' '));
+    },
     onError: (error) => toast.error(error.message),
     onSettled: invalidate,
   });
 
   const deleteFleetMutation = useMutation({
     mutationFn: deleteAdminFleet,
-    onSuccess: () => toast.success('Armada berhasil dihapus.'),
+    onSuccess: (result) => {
+      toast.success('Armada berhasil dihapus.');
+      if (result.cleanupWarnings?.length) toast.warning(result.cleanupWarnings.join(' '));
+    },
     onError: (error) => toast.error(error.message),
     onSettled: invalidate,
   });
@@ -377,11 +391,18 @@ function AdminShell({ me }) {
                     onDelete={(id) => deleteFleetMutation.mutateAsync(id)}
                   />
                 )}
+                {active === 'biro' && (
+                  <PartnerManager
+                    partners={partners}
+                    hiddenPartnerIds={hiddenPartnerIds}
+                    onHiddenPartnerIdsChange={setHiddenPartnerIds}
+                  />
+                )}
                 {active === 'baru' && (
                   <BookingForm
                     mode="admin"
                     fleet={fleet}
-                    partners={partners}
+                    partners={activePartners}
                     bookings={bookings}
                     onBookingSubmitted={(payload) => createMutation.mutateAsync(payload)}
                   />

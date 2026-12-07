@@ -3,7 +3,7 @@ const ADMIN_SESSION_TTL_SECONDS = 21600;
 const ADMIN_PASSWORD_SCHEME = 'pbkdf2-sha256-v1';
 const ADMIN_PASSWORD_ITERATIONS = 100000;
 // Bump this when the backend changes so the deployed version can be checked via action "system.ping".
-const BACKEND_VERSION = '2026-11-30-curated-trips-v2';
+const BACKEND_VERSION = '2026-12-07-fleet-gallery-v2';
 const BOOKING_STATUSES = ['Menunggu Konfirmasi', 'Terkonfirmasi', 'Selesai', 'Dibatalkan'];
 const DEFAULT_HOME_CONTENT = {
   statsLabels: [
@@ -24,8 +24,25 @@ function onOpen() {
 }
 
 function authorizeDriveAccess() {
-  const folderName = DriveApp.getRootFolder().getName();
-  SpreadsheetApp.getUi().alert('Akses Google Drive aktif (' + folderName + '). Upload foto bus siap digunakan.');
+  const folder = getOrCreateFleetImageRootFolder();
+  driveApiRequest('get', 'https://www.googleapis.com/drive/v3/about?fields=user');
+  SpreadsheetApp.getUi().alert('Akses Drive aktif (' + folder.getName() + '). Upload dan pembersihan foto bus siap digunakan.');
+}
+
+function getOrCreateFleetImageRootFolder() {
+  const folders = DriveApp.getFoldersByName('Trevel Bus Images');
+  return folders.hasNext() ? folders.next() : DriveApp.createFolder('Trevel Bus Images');
+}
+
+function safeDriveFolderName(value) {
+  return String(value || '').trim().replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').slice(0, 80) || 'Armada';
+}
+
+function getOrCreateFleetBusFolder(busId, busName) {
+  const root = getOrCreateFleetImageRootFolder();
+  const folderName = safeDriveFolderName(busId) + ' - ' + safeDriveFolderName(busName);
+  const folders = root.getFoldersByName(folderName);
+  return folders.hasNext() ? folders.next() : root.createFolder(folderName);
 }
 
 function configureAdminAccess() {
@@ -82,6 +99,7 @@ function doGet(e) {
       Tagline: row.Tagline,
       Color_Hex: row.Color_Hex,
       Image: row.Image,
+      Images: row.Images,
       Facilities: row.Facilities,
     }));
     const allBookings = readTable('Booking');
@@ -715,7 +733,27 @@ function deleteBooking(data) {
   });
 }
 
-function normalizeFleet(data, existingImage) {
+function parseFleetImageUrls(value) {
+  if (Array.isArray(value)) return value.map(image => String(image || '').trim()).filter(Boolean);
+  const raw = String(value || '').trim();
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed.map(image => String(image || '').trim()).filter(Boolean);
+  } catch (error) {
+    return [raw];
+  }
+  return [raw];
+}
+
+function getFleetImageUrls(record) {
+  const images = parseFleetImageUrls(record.Images);
+  const legacyImage = String(record.Image || '').trim();
+  if (legacyImage && images.indexOf(legacyImage) < 0) images.unshift(legacyImage);
+  return images;
+}
+
+function normalizeFleet(data, existing, busId) {
   const name = String(data.Nama_Bus || '').trim();
   const plate = String(data.Plat_Nomor || '').trim();
   const capacity = Number(data.Kapasitas);
@@ -723,9 +761,36 @@ function normalizeFleet(data, existingImage) {
   if (!name || !plate) throw new Error('Nama bus dan nomor polisi wajib diisi.');
   if (!(capacity >= 1 && capacity <= 100)) throw new Error('Kapasitas bus tidak valid.');
   if (!(rate > 0)) throw new Error('Tarif harian harus lebih dari 0.');
-  let image = String(data.Image || existingImage || '');
-  if (data.ImageData) image = saveFleetImage(data.ImageData);
-  else if (image.indexOf('data:image/') === 0) throw new Error('Gunakan pemilih file untuk mengunggah gambar.');
+
+  const hasImagesField = Object.prototype.hasOwnProperty.call(data, 'Images');
+  let images = hasImagesField
+    ? parseFleetImageUrls(data.Images)
+    : (existing ? getFleetImageUrls(existing) : []);
+  if (!hasImagesField && data.Image !== undefined) {
+    const image = String(data.Image || '').trim();
+    if (images.length) images[0] = image;
+    else if (image) images.push(image);
+  }
+  if (data.ImageData) {
+    if (!images.length) images.push('');
+    images[0] = saveFleetImage(data.ImageData, busId, name);
+  }
+  if (data.ImageUploads !== undefined && !Array.isArray(data.ImageUploads)) {
+    throw new Error('Daftar upload foto tidak valid.');
+  }
+  (data.ImageUploads || []).forEach(upload => {
+    const slot = Number(upload.slot);
+    if (!Number.isInteger(slot) || slot < 0 || slot >= 4) throw new Error('Posisi foto bus tidak valid.');
+    while (images.length <= slot) images.push('');
+    images[slot] = saveFleetImage(upload, busId, name);
+  });
+  images = images.map(image => String(image || '').trim());
+  while (images.length && !images[images.length - 1]) images.pop();
+  if (images.length > 4) throw new Error('Maksimal empat foto untuk setiap bus.');
+  if (images.some(image => image.indexOf('data:image/') === 0)) {
+    throw new Error('Gunakan pemilih file untuk mengunggah gambar.');
+  }
+  const image = images[0] || '';
 
   return {
     Nama_Bus: name,
@@ -739,11 +804,12 @@ function normalizeFleet(data, existingImage) {
     Tagline: String(data.Tagline || ''),
     Color_Hex: String(data.Color_Hex || '#1D4ED8'),
     Image: image,
+    Images: JSON.stringify(images),
     Facilities: String(data.Facilities || ''),
   };
 }
 
-function saveFleetImage(imageData) {
+function saveFleetImage(imageData, busId, busName) {
   const mimeType = String(imageData.mimeType || '');
   const base64 = String(imageData.base64 || '');
   const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
@@ -753,26 +819,123 @@ function saveFleetImage(imageData) {
   const bytes = Utilities.base64Decode(base64);
   const safeName = String(imageData.name || 'bus.jpg').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100);
   const blob = Utilities.newBlob(bytes, mimeType, safeName);
-  const folderName = 'Trevel Bus Images';
-  const folders = DriveApp.getFoldersByName(folderName);
-  const folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
+  const folder = getOrCreateFleetBusFolder(busId, busName);
   const file = folder.createFile(blob);
   try {
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   } catch (error) {
-    file.setTrashed(true);
-    throw new Error('Google Drive tidak mengizinkan berbagi gambar publik. Periksa kebijakan berbagi akun.');
+    try {
+      deleteDriveFilePermanently(file.getId());
+    } catch (cleanupError) {
+      throw new Error('Google Drive tidak mengizinkan berbagi gambar publik: ' + error.message + '. File sementara juga gagal dihapus permanen: ' + cleanupError.message);
+    }
+    throw new Error('Google Drive tidak mengizinkan berbagi gambar publik: ' + error.message);
   }
   return 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w1600';
 }
 
+function fleetImageFileId(imageUrl) {
+  const match = String(imageUrl || '').match(/^https?:\/\/(?:drive|docs)\.google\.com\/[^\s#]*?(?:[?&]id=|\/d\/)([a-zA-Z0-9_-]+)/i);
+  return match ? match[1] : '';
+}
+
+function driveApiRequest(method, url, allowNotFound) {
+  const response = UrlFetchApp.fetch(url, {
+    method: method,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    muteHttpExceptions: true,
+  });
+  const status = response.getResponseCode();
+  if (allowNotFound && status === 404) return response;
+  if (status < 200 || status >= 300) {
+    throw new Error('Google Drive API (' + status + '): ' + response.getContentText().slice(0, 400));
+  }
+  return response;
+}
+
+function deleteDriveFilePermanently(fileId) {
+  const url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId);
+  driveApiRequest('delete', url, true);
+}
+
+function listDriveFolderFiles(folderId, trashed) {
+  const query = "'" + folderId + "' in parents and trashed = " + (trashed ? 'true' : 'false');
+  const files = [];
+  let pageToken = '';
+  do {
+    let url = 'https://www.googleapis.com/drive/v3/files?q=' + encodeURIComponent(query)
+      + '&fields=' + encodeURIComponent('nextPageToken,files(id,name,mimeType)')
+      + '&pageSize=1000';
+    if (pageToken) url += '&pageToken=' + encodeURIComponent(pageToken);
+    const response = driveApiRequest('get', url);
+    const page = JSON.parse(response.getContentText());
+    files.push.apply(files, page.files || []);
+    pageToken = page.nextPageToken || '';
+  } while (pageToken);
+  return files;
+}
+
+function deleteUnusedFleetImagesInFolder(folderId, usedIds, visitedFolders, warnings) {
+  if (visitedFolders.has(folderId)) return;
+  visitedFolders.add(folderId);
+
+  let files;
+  let trashedFiles;
+  try {
+    files = listDriveFolderFiles(folderId, false);
+    trashedFiles = listDriveFolderFiles(folderId, true);
+  } catch (error) {
+    warnings.push('Tidak dapat memeriksa folder foto bus (' + folderId + '): ' + error.message);
+    return;
+  }
+
+  files.concat(trashedFiles).forEach(file => {
+    if (file.mimeType === 'application/vnd.google-apps.folder') {
+      deleteUnusedFleetImagesInFolder(file.id, usedIds, visitedFolders, warnings);
+      return;
+    }
+    if (file.mimeType.indexOf('image/') !== 0 || usedIds.has(file.id)) return;
+    try {
+      deleteDriveFilePermanently(file.id);
+    } catch (error) {
+      warnings.push('Foto Drive lama (' + file.id + ') tidak dapat dihapus permanen: ' + error.message);
+    }
+  });
+}
+
+function deleteUnusedFleetImages() {
+  const warnings = [];
+  const usedIds = new Set();
+  try {
+    readTable('Armada').forEach(row => {
+      getFleetImageUrls(row).forEach(imageUrl => {
+        const fileId = fleetImageFileId(imageUrl);
+        if (fileId) usedIds.add(fileId);
+      });
+    });
+  } catch (error) {
+    warnings.push('Pembersihan foto dibatalkan karena referensi armada tidak dapat diverifikasi: ' + error.message);
+    return warnings;
+  }
+  try {
+    const folders = DriveApp.getFoldersByName('Trevel Bus Images');
+    if (folders.hasNext()) {
+      deleteUnusedFleetImagesInFolder(folders.next().getId(), usedIds, new Set(), warnings);
+    }
+  } catch (error) {
+    warnings.push('Tidak dapat membuka folder foto bus untuk pembersihan: ' + error.message);
+  }
+  return warnings;
+}
+
 function createFleet(data) {
   return withScriptLock(function() {
-    const fleet = normalizeFleet(data);
-    ensureHeaders(getSheet('Armada'), ['Body_Type', 'Chassis', 'Year', 'Tagline', 'Color_Hex', 'Image', 'Facilities']);
     const id = nextId('Armada', 'ID_Armada');
+    const fleet = normalizeFleet(data, null, id);
+    ensureHeaders(getSheet('Armada'), ['Body_Type', 'Chassis', 'Year', 'Tagline', 'Color_Hex', 'Image', 'Images', 'Facilities']);
     appendRecord(getSheet('Armada'), Object.assign({ ID_Armada: id }, fleet));
-    return json({ ok: true, ID_Armada: id, armada: findRecord('Armada', 'ID_Armada', id) });
+    const cleanupWarnings = deleteUnusedFleetImages();
+    return json({ ok: true, ID_Armada: id, armada: findRecord('Armada', 'ID_Armada', id), cleanupWarnings: cleanupWarnings });
   });
 }
 
@@ -781,10 +944,11 @@ function updateFleet(data) {
     const id = data.ID_Armada;
     const existing = findRecord('Armada', 'ID_Armada', id);
     if (!existing) throw new Error('Armada tidak ditemukan.');
-    const fleet = normalizeFleet(data, existing.Image);
-    ensureHeaders(getSheet('Armada'), ['Body_Type', 'Chassis', 'Year', 'Tagline', 'Color_Hex', 'Image', 'Facilities']);
+    const fleet = normalizeFleet(data, existing, id);
+    ensureHeaders(getSheet('Armada'), ['Body_Type', 'Chassis', 'Year', 'Tagline', 'Color_Hex', 'Image', 'Images', 'Facilities']);
     updateRecord(getSheet('Armada'), 'ID_Armada', id, fleet);
-    return json({ ok: true, armada: findRecord('Armada', 'ID_Armada', id) });
+    const cleanupWarnings = deleteUnusedFleetImages();
+    return json({ ok: true, armada: findRecord('Armada', 'ID_Armada', id), cleanupWarnings: cleanupWarnings });
   });
 }
 
@@ -795,7 +959,8 @@ function deleteFleet(data) {
     const hasBooking = readTable('Booking').some(row => String(row.ID_Armada) === String(id) && row.Status !== 'Dibatalkan');
     if (hasBooking) throw new Error('Armada masih memiliki booking aktif dan tidak dapat dihapus.');
     deleteRecord(getSheet('Armada'), 'ID_Armada', id);
-    return json({ ok: true });
+    const cleanupWarnings = deleteUnusedFleetImages();
+    return json({ ok: true, cleanupWarnings: cleanupWarnings });
   });
 }
 

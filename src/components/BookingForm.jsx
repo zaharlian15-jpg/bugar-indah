@@ -155,6 +155,11 @@ export default function BookingForm({
       setValue('partnerName', p.name);
       setValue('picName', p.pic);
       setValue('picPhone', p.phone);
+    } else if (!partnerId) {
+      setValue('partnerId', '');
+      setValue('partnerName', '');
+      setValue('picName', '');
+      setValue('picPhone', '');
     }
   };
 
@@ -177,6 +182,13 @@ export default function BookingForm({
   };
 
   const onSubmit = async (data) => {
+    if (isAdmin && !partners.some((partner) => String(partner.id) === String(data.partnerId))) {
+      toast.error(partners.length
+        ? 'Pilih biro yang masih aktif dari daftar.'
+        : 'Tidak ada biro aktif. Aktifkan biro melalui menu Manajemen Biro.');
+      return;
+    }
+
     // Validate dates
     if (!data.startDate) {
       toast.error('Silakan pilih tanggal jadwal keberangkatan bus.');
@@ -446,6 +458,9 @@ Mohon konfirmasi ketersediaan armada dan penawaran harga finalnya. Terima kasih!
                     value={watchAll.partnerId}
                     onChange={(e) => handlePartnerSelect(e.target.value)}
                   >
+                    <option value="">
+                      {partners.length ? '-- Pilih biro aktif --' : '-- Aktifkan biro di Manajemen Biro --'}
+                    </option>
                     {partners.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} — {p.city} ({p.tier})

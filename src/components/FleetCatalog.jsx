@@ -12,7 +12,9 @@ import {
   Coffee, 
   Package, 
   ArrowRight,
-  Info
+  Info,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { formatIDR } from '../utils';
 import SeatMapModal from './SeatMapModal';
@@ -47,15 +49,14 @@ export default function FleetCatalog({ fleet = [], onSelectBusForBooking }) {
           >
             {/* Bus Image & Header Badge */}
             <div className="relative h-64 sm:h-72 overflow-hidden bg-slate-900">
-              <img
-                src={bus.image}
-                alt={bus.name}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 opacity-90"
+              <FleetImageCarousel
+                images={bus.images?.length ? bus.images : (bus.image ? [bus.image] : [])}
+                busName={bus.name}
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-obsidian via-obsidian/40 to-transparent" />
+              <div className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-obsidian via-obsidian/40 to-transparent" />
               
               {/* Badges Overlay */}
-              <div className="absolute top-4 left-4 flex flex-wrap gap-2">
+              <div className="absolute left-4 top-4 z-20 flex flex-wrap gap-2">
                 <span className="px-3 py-1 rounded-full bg-emerald-600/90 text-white text-xs font-bold uppercase tracking-wider backdrop-blur-md flex items-center gap-1.5 shadow-sm">
                   <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
                   {bus.status}
@@ -66,7 +67,7 @@ export default function FleetCatalog({ fleet = [], onSelectBusForBooking }) {
               </div>
 
               {/* Chassis & Body Info on Image Bottom */}
-              <div className="absolute bottom-4 left-4 right-4 text-white">
+              <div className="absolute bottom-4 left-4 right-4 z-20 text-white">
                 <div className="text-[11px] font-mono uppercase tracking-wider text-ticket-gold font-bold">
                   {bus.chassis}
                 </div>
@@ -179,6 +180,56 @@ export default function FleetCatalog({ fleet = [], onSelectBusForBooking }) {
         }}
       />
 
+    </div>
+  );
+}
+
+function FleetImageCarousel({ images, busName }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  if (!images.length) return null;
+
+  const index = activeIndex % images.length;
+  const move = (offset) => setActiveIndex((current) => (current + offset + images.length) % images.length);
+
+  return (
+    <div className="absolute inset-0">
+      <img
+        src={images[index]}
+        alt={`${busName}, foto ${index + 1}`}
+        className="h-full w-full object-cover opacity-90 transition-opacity duration-300"
+      />
+      {images.length > 1 && (
+        <>
+          <button
+            type="button"
+            aria-label="Foto sebelumnya"
+            onClick={() => move(-1)}
+            className="absolute left-3 top-1/2 z-20 -translate-y-1/2 rounded-full bg-obsidian/70 p-2 text-white backdrop-blur transition-colors hover:bg-obsidian"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Foto berikutnya"
+            onClick={() => move(1)}
+            className="absolute right-3 top-1/2 z-20 -translate-y-1/2 rounded-full bg-obsidian/70 p-2 text-white backdrop-blur transition-colors hover:bg-obsidian"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+          <div className="absolute bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-obsidian/60 px-2.5 py-1.5 backdrop-blur">
+            {images.map((image, imageIndex) => (
+              <button
+                key={`${image}-${imageIndex}`}
+                type="button"
+                aria-label={`Tampilkan foto ${imageIndex + 1}`}
+                aria-current={index === imageIndex}
+                onClick={() => setActiveIndex(imageIndex)}
+                className={`h-1.5 rounded-full transition-all ${index === imageIndex ? 'w-5 bg-white' : 'w-1.5 bg-white/50 hover:bg-white/80'}`}
+              />
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

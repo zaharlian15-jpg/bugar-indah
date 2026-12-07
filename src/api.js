@@ -5,6 +5,7 @@ export { FLEET_DATA, PARTNERS_DATA, BOOKING_STATUSES };
 const TIMEOUT_MS = 8000;
 // Login hashes the password server-side and may hit an Apps Script cold start.
 const LOGIN_TIMEOUT_MS = 30000;
+const FLEET_SAVE_TIMEOUT_MS = 120000;
 const ADMIN_TOKEN_KEY = 'trevel_admin_token';
 const GAS_ENDPOINT = 'https://script.google.com/macros/s/AKfycbyC_HL9OCpFFWSvKDbIEs9DP8Eewu-zjZk7kQrZALf6QghwewCF_n8yZQcnY8OYDJSo/exec';
 
@@ -79,10 +80,11 @@ async function fetchDatabase({ method = 'GET', body, queryParams = '', timeout =
   }
 }
 
-function adminAction(action, values = {}) {
+function adminAction(action, values = {}, timeout = TIMEOUT_MS) {
   return fetchDatabase({
     method: 'POST',
     body: { action, ...values, adminToken: sessionStorage.getItem(ADMIN_TOKEN_KEY) },
+    timeout,
   });
 }
 
@@ -96,6 +98,21 @@ function parseFacilities(value, fallback = []) {
   return String(value).split(/[\n;]/).map((item) => item.trim()).filter(Boolean);
 }
 
+function parseFleetImages(value, fallbackImage = '') {
+  if (Array.isArray(value)) return value.map((image) => String(image || '').trim()).filter(Boolean);
+  if (value) {
+    const raw = String(value).trim();
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map((image) => String(image || '').trim()).filter(Boolean);
+    } catch {
+      return [raw];
+    }
+    return [raw];
+  }
+  return fallbackImage ? [String(fallbackImage)] : [];
+}
+
 function busIdFromSheet(value) {
   const byId = FLEET_DATA.find((bus) => String(bus.id) === String(value));
   if (byId) return byId.id;
@@ -107,6 +124,7 @@ function mapDatabaseResponse(data) {
   const fleet = (data.armada || []).map((row, index) => {
     const template = FLEET_DATA.find((bus) => bus.name.toLowerCase() === String(row.Nama_Bus || '').toLowerCase())
       || FLEET_DATA[index % FLEET_DATA.length];
+    const images = parseFleetImages(row.Images, row.Image || template.image);
     return {
       ...template,
       id: ['zotopia', 'cocomelon'].includes(template.id) && template.name.toLowerCase() === String(row.Nama_Bus || '').toLowerCase()
@@ -122,7 +140,8 @@ function mapDatabaseResponse(data) {
       year: Number(row.Year) || template.year,
       tagline: row.Tagline || template.tagline,
       colorHex: row.Color_Hex || template.colorHex,
-      image: row.Image || template.image,
+      image: images[0] || '',
+      images,
       facilities: parseFacilities(row.Facilities, template.facilities),
       databaseId: row.ID_Armada,
     };
@@ -379,6 +398,7 @@ export async function deleteAdminBooking(id) {
 }
 
 function toSheetFleet(bus) {
+  const images = Array.isArray(bus.images) ? bus.images : (bus.image ? [{ url: bus.image }] : []);
   return {
     Nama_Bus: bus.name,
     Plat_Nomor: bus.plateNumber,
@@ -390,7 +410,11 @@ function toSheetFleet(bus) {
     Year: Number(bus.year),
     Tagline: bus.tagline,
     Color_Hex: bus.colorHex,
-    Image: bus.image,
+    Image: images[0]?.url || bus.image || '',
+    Images: images.map((image) => String(image.url || '')),
+    ImageUploads: images.flatMap((image, slot) => (
+      image.upload ? [{ slot, ...image.upload }] : []
+    )),
     ImageData: bus.imageUpload ? {
       base64: bus.imageUpload.base64,
       mimeType: bus.imageUpload.mimeType,
@@ -401,14 +425,17 @@ function toSheetFleet(bus) {
 }
 
 export async function createAdminFleet(bus) {
-  return adminAction('fleet.create', toSheetFleet(bus));
+  return adminAction('fleet.create', toSheetFleet(bus), FLEET_SAVE_TIMEOUT_MS);
 }
 
 export async function updateAdminFleet(id, bus) {
-  const result = await adminAction('fleet.update', { ID_Armada: id, ...toSheetFleet(bus) });
-  return result.armada;
+  return adminAction(
+    'fleet.update',
+    { ID_Armada: id, ...toSheetFleet(bus) },
+    FLEET_SAVE_TIMEOUT_MS
+  );
 }
 
 export async function deleteAdminFleet(id) {
-  return adminAction('fleet.delete', { ID_Armada: id });
+  return adminAction('fleet.delete', { ID_Armada: id }, FLEET_SAVE_TIMEOUT_MS);
 }
