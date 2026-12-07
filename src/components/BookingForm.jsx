@@ -469,7 +469,7 @@ Mohon konfirmasi ketersediaan armada dan penawaran harga finalnya. Terima kasih!
                     <option value="">-- Tanpa biro --</option>
                     {partners.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name} — {p.city} ({p.tier})
+                        {p.name}{p.city ? ` — ${p.city}` : ''}{p.tier ? ` (${p.tier})` : ''}
                       </option>
                     ))}
                   </select>

@@ -7,7 +7,7 @@ const PARTNER_VISIBILITY_INITIALIZED_PROPERTY = 'PARTNER_VISIBILITY_INITIALIZED'
 const PARTNER_ARCHIVE_PROPERTY = 'ARCHIVED_PARTNER_IDS';
 const PARTNER_MANAGED_PROPERTY = 'MANAGED_PARTNER_IDS';
 // Bump this when the backend changes so the deployed version can be checked via action "system.ping".
-const BACKEND_VERSION = '2026-12-07-partner-management-v7';
+const BACKEND_VERSION = '2026-12-07-partner-management-v8';
 const BOOKING_STATUSES = ['Menunggu Konfirmasi', 'Terkonfirmasi', 'Selesai', 'Dibatalkan'];
 const DEFAULT_HOME_CONTENT = {
   statsLabels: [
@@ -773,13 +773,14 @@ function normalizePartner(data, existingId) {
     No_Telepon: String(data.No_Telepon || '').trim().slice(0, 40),
     Email: String(data.Email || '').trim().slice(0, 160),
     Alamat: String(data.Alamat || '').trim().slice(0, 200),
+    Kategori_Mitra: String(data.Kategori_Mitra || '').trim().slice(0, 80),
   };
 }
 
 function createPartner(data) {
   return withScriptLock(function() {
     const sheet = getSheet('Penyewa');
-    ensureHeaders(sheet, ['ID_Penyewa', 'Nama_Biro', 'Nama_PIC', 'No_Telepon', 'Email', 'Alamat']);
+    ensureHeaders(sheet, ['ID_Penyewa', 'Nama_Biro', 'Nama_PIC', 'No_Telepon', 'Email', 'Alamat', 'Kategori_Mitra']);
     const name = String(data.Nama_Biro || '').trim();
     const existing = readTable('Penyewa').find(row =>
       String(row.Nama_Biro || '').trim().toLowerCase() === name.toLowerCase()
@@ -793,6 +794,7 @@ function createPartner(data) {
         No_Telepon: partner.No_Telepon || existing.No_Telepon || '',
         Email: partner.Email || existing.Email || '',
         Alamat: partner.Alamat || existing.Alamat || '',
+        Kategori_Mitra: partner.Kategori_Mitra || existing.Kategori_Mitra || existing.Tier || '',
       });
     } else {
       appendRecord(sheet, Object.assign({ ID_Penyewa: id }, partner));
@@ -817,7 +819,7 @@ function updatePartner(data) {
   return withScriptLock(function() {
     const id = data.ID_Penyewa;
     const sheet = getSheet('Penyewa');
-    ensureHeaders(sheet, ['ID_Penyewa', 'Nama_Biro', 'Nama_PIC', 'No_Telepon', 'Email', 'Alamat']);
+    ensureHeaders(sheet, ['ID_Penyewa', 'Nama_Biro', 'Nama_PIC', 'No_Telepon', 'Email', 'Alamat', 'Kategori_Mitra']);
     if (getManagedPartnerIds().indexOf(String(id)) < 0) throw new Error('Biro ini belum dikelola sebagai rekanan.');
     if (!findRecord('Penyewa', 'ID_Penyewa', id)) throw new Error('Biro tidak ditemukan.');
     const partner = normalizePartner(data, id);

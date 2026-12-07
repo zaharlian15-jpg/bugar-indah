@@ -103,7 +103,7 @@ export default function ExecutiveRecap({ bookings = [], fleet = [], partners = [
         map[pName] = {
           name: pName,
           city: 'Jawa Timur',
-          tier: 'Mitra Reguler',
+          tier: '',
           pic: b.picName || '-',
           trips: 0,
           totalContribution: 0
@@ -372,7 +372,7 @@ export default function ExecutiveRecap({ bookings = [], fleet = [], partners = [
             <tbody className="divide-y divide-slate-100 font-medium">
               {leaderboard.map((partner, index) => {
                 const isTop3 = index < 3;
-                const isPriority = partner.tier === 'Mitra Prioritas' || partner.trips >= 2;
+                const isPriority = partner.tier === 'Mitra Prioritas';
 
                 return (
                   <tr key={partner.name} className="hover:bg-slate-50/80 transition-colors">
@@ -416,7 +416,7 @@ export default function ExecutiveRecap({ bookings = [], fleet = [], partners = [
                           ? 'bg-amber-100 text-amber-900 border border-amber-200'
                           : 'bg-slate-100 text-slate-600'
                       }`}>
-                        {partner.tier || (isPriority ? 'Mitra Prioritas' : 'Mitra Reguler')}
+                        {partner.tier || 'Belum dikategorikan'}
                       </span>
                     </td>
                   </tr>

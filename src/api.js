@@ -154,7 +154,7 @@ function mapDatabaseResponse(data) {
     phone: row.No_Telepon || '',
     email: row.Email || '',
     city: row.Alamat || '',
-    tier: 'Mitra Reguler',
+    tier: row.Kategori_Mitra !== undefined ? row.Kategori_Mitra || '' : row.Tier || '',
     totalTrips: 0,
     rating: 0,
   }));

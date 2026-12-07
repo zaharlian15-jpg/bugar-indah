@@ -8,6 +8,7 @@ const EMPTY_FORM = {
   phone: '',
   email: '',
   address: '',
+  tier: '',
 };
 
 export default function PartnerManager({
@@ -87,6 +88,7 @@ export default function PartnerManager({
       phone: partner.phone || '',
       email: partner.email || '',
       address: partner.city || '',
+      tier: partner.tier || '',
     });
     setFormError('');
     setFormOpen(true);
@@ -114,6 +116,7 @@ export default function PartnerManager({
       No_Telepon: form.phone.trim(),
       Email: form.email.trim(),
       Alamat: form.address.trim(),
+      Kategori_Mitra: form.tier.trim(),
     };
 
     try {
@@ -242,6 +245,17 @@ export default function PartnerManager({
               <span className="text-xs font-bold text-slate-700">Kota / alamat</span>
               <input name="address" value={form.address} onChange={updateField} maxLength={200} className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
             </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-bold text-slate-700">Kategori rekanan</span>
+              <input
+                name="tier"
+                value={form.tier}
+                onChange={updateField}
+                maxLength={80}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                placeholder="Contoh: Mitra Prioritas"
+              />
+            </label>
           </div>
 
           {formError && <p role="alert" className="text-sm font-medium text-alert">{formError}</p>}
@@ -306,7 +320,14 @@ function PartnerList({ title, partners, emptyText, actionLabel, actionIcon: Acti
             <li key={partner.id} className="px-4 py-4 sm:px-6 sm:py-5">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                 <div className="min-w-0 flex-1 space-y-2">
-                  <div className="break-words text-sm font-bold text-obsidian">{partner.name}</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="break-words text-sm font-bold text-obsidian">{partner.name}</span>
+                    {partner.tier && (
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                        {partner.tier}
+                      </span>
+                    )}
+                  </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
                     {partner.pic && <span className="inline-flex items-center gap-1"><UserRound className="h-3 w-3" />{partner.pic}</span>}
                     {partner.phone && <span className="inline-flex items-center gap-1"><Phone className="h-3 w-3" />{partner.phone}</span>}
