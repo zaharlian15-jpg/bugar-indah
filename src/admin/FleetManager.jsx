@@ -28,7 +28,7 @@ async function compressImageFile(file) {
     const image = new Image();
     image.src = objectUrl;
     await image.decode();
-    const scale = Math.min(1, 1600 / image.width, 1000 / image.height);
+    const scale = Math.min(1, 1440 / image.width, 900 / image.height);
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(image.width * scale));
     canvas.height = Math.max(1, Math.round(image.height * scale));
@@ -38,7 +38,7 @@ async function compressImageFile(file) {
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
 
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.78));
     if (!blob) throw new Error('Gambar gagal dikompres.');
     const preview = await new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -334,7 +334,7 @@ export default function FleetManager({ fleet = [], onCreate, onUpdate, onDelete 
                     Belum ada foto. Klik “Tambahkan foto” untuk membuat slide pertama.
                   </div>
                 )}
-                <p className="text-[10px] text-slate-500">Saat disimpan, foto di folder Trevel Bus Images yang tidak dipakai armada atau slide mana pun dihapus permanen, termasuk file yatim. Tindakan ini tidak dapat dibatalkan.</p>
+                <p className="text-[10px] text-slate-500">Foto yang diganti atau dihapus pada armada ini akan dihapus permanen setelah disimpan, kecuali masih dipakai armada lain. Untuk membersihkan foto yatim, gunakan menu Trevel Admin di GSheet.</p>
               </div>
               <label className="space-y-1.5">
                 <span className="text-xs font-bold text-slate-700">Status</span>

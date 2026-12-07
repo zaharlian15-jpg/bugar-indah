@@ -421,6 +421,7 @@ function AdminShell({ me }) {
                   <ReservationManager
                     bookings={bookings}
                     fleet={fleet}
+                    partners={partners}
                     onUpdate={(id, updates) => updateMutation.mutateAsync({ id, updates })}
                     onDelete={(id) => deleteMutation.mutate(id)}
                   />

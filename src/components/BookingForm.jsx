@@ -45,14 +45,13 @@ export default function BookingForm({
   const [isConfirmed, setIsConfirmed] = useState(false);
   const [confirmedBookingCode, setConfirmedBookingCode] = useState(null);
   const [confirmedTrackingToken, setConfirmedTrackingToken] = useState('');
-  const [selectedPartnerOption, setSelectedPartnerOption] = useState('');
   const [waDirectUrl, setWaDirectUrl] = useState('');
   const [lastTrackingUrl, setLastTrackingUrl] = useState('');
   const [showSuccessModal, setShowSuccessModal] = useState(false);
 
   const initialBusId = preselectedBusId || (fleet[0] ? fleet[0].id : 'zotopia');
   const initialBus = fleet.find(b => b.id === initialBusId) || fleet[0] || {};
-  const initialPartner = (isAdmin && partners[0]) || {};
+  const initialPartner = {};
 
   const { register, handleSubmit, watch, setValue, reset, control, formState: { errors } } = useForm({
     defaultValues: {
@@ -169,7 +168,7 @@ export default function BookingForm({
       toast.error('Nomor WhatsApp Admin belum diatur.');
       return;
     }
-    const message = `Halo Admin ${company.name || 'Trevel'}, saya sedang mengisi reservasi dan butuh bantuan memilih atau mendaftarkan biro.`;
+    const message = `Halo Admin ${company.name || 'Trevel'}, saya sedang mengisi reservasi dan ingin meminta bantuan menentukan biro.`;
     window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
   };
 
@@ -192,7 +191,7 @@ export default function BookingForm({
   };
 
   const onSubmit = async (data) => {
-    if (isAdmin && !partners.some((partner) => String(partner.id) === String(data.partnerId))) {
+    if (isAdmin && data.partnerId && !partners.some((partner) => String(partner.id) === String(data.partnerId))) {
       toast.error(partners.length
         ? 'Pilih biro yang masih aktif dari daftar.'
         : 'Tidak ada biro aktif. Aktifkan biro melalui menu Manajemen Biro.');
@@ -215,8 +214,8 @@ export default function BookingForm({
       bookings
     );
 
-    if (!isAdmin && (!data.partnerName?.trim() || !data.picName?.trim() || !data.picPhone?.trim())) {
-      toast.error('Lengkapi nama rombongan, penanggung jawab, dan nomor telepon.');
+    if (!isAdmin && (!data.picName?.trim() || !data.picPhone?.trim())) {
+      toast.error('Lengkapi nama penanggung jawab dan nomor telepon.');
       return;
     }
 
@@ -273,7 +272,7 @@ Saya ingin konfirmasi pemesanan bus pariwisata berikut:
 
 📋 *Detail Reservasi:*
 • Kode Booking: *${newBookingCode}*
-• Nama Biro / Pemesan: *${data.partnerName}*
+• Biro / Pemesan: *${data.partnerName?.trim() || 'Belum ditentukan (akan ditetapkan admin)'}*
 • Penanggung Jawab (PIC): *${data.picName}* (${data.picPhone})
 • Unit Armada: *${data.busName}* (${data.plateNumber})
 • Jadwal Sewa: *${formatDateRangeIndo(data.startDate, endDateFinal)}* (${data.durationDays} Hari)
@@ -316,7 +315,6 @@ Mohon konfirmasi ketersediaan armada dan penawaran harga finalnya. Terima kasih!
     setIsConfirmed(false);
     setConfirmedBookingCode(null);
     setConfirmedTrackingToken('');
-    setSelectedPartnerOption('');
     setWaDirectUrl('');
     setLastTrackingUrl('');
     setShowSuccessModal(false);
@@ -458,7 +456,7 @@ Mohon konfirmasi ketersediaan armada dan penawaran harga finalnya. Terima kasih!
                   <Building2 className="w-3.5 h-3.5 text-cobalt" />
                   <span>1. Biro Perjalanan Rekanan (Mitra Wisata)</span>
                 </span>
-                <span className="text-[10px] text-caption font-semibold">Wajib Dipilih</span>
+                <span className="text-[10px] text-caption font-semibold">Opsional</span>
               </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -468,9 +466,7 @@ Mohon konfirmasi ketersediaan armada dan penawaran harga finalnya. Terima kasih!
                     value={watchAll.partnerId}
                     onChange={(e) => handlePartnerSelect(e.target.value)}
                   >
-                    <option value="">
-                      {partners.length ? '-- Pilih biro aktif --' : '-- Aktifkan biro di Manajemen Biro --'}
-                    </option>
+                    <option value="">-- Tanpa biro --</option>
                     {partners.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} — {p.city} ({p.tier})
@@ -506,57 +502,28 @@ Mohon konfirmasi ketersediaan armada dan penawaran harga finalnya. Terima kasih!
               <label className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <Building2 className="w-3.5 h-3.5 text-cobalt" />
-                  <span>1. Data Pemesan / Biro Perjalanan</span>
+                  <span>1. Data Pemesan</span>
                 </span>
-                <span className="text-[10px] text-caption font-semibold">Wajib Diisi</span>
+                <span className="text-[10px] text-caption font-semibold">PIC & telepon wajib; biro opsional</span>
               </label>
 
               <div className="space-y-3">
-                {/* Dropdown Pilihan Biro Terdaftar */}
                 <div>
                   <label className="text-[11px] font-semibold text-slate-600 block mb-1">
-                    Pilih Biro / Mitra Terdaftar:
+                    Nama biro / rombongan (opsional):
                   </label>
-                  <select
+                  <input
+                    type="text"
+                    maxLength={120}
+                    placeholder="Jika mewakili biro, tulis nama bironya; boleh kosong jika belum tahu"
+                    {...register('partnerName')}
                     className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white text-obsidian text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-cobalt focus:border-cobalt transition-all"
-                    value={selectedPartnerOption}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setSelectedPartnerOption(val);
-                      if (val === 'NEW') {
-                        setValue('partnerId', '');
-                        setValue('partnerName', '');
-                      } else if (val) {
-                        const p = partners.find(item => String(item.id) === String(val));
-                        if (p) {
-                          setValue('partnerId', p.id);
-                          setValue('partnerName', p.name);
-                          if (p.pic) setValue('picName', p.pic);
-                          if (p.phone) setValue('picPhone', p.phone);
-                        }
-                      } else {
-                        setValue('partnerId', '');
-                        setValue('partnerName', '');
-                      }
-                    }}
-                  >
-                    <option value="">
-                      {partners.length ? '-- Pilih Biro / Rekanan Terdaftar --' : '-- Belum ada biro aktif --'}
-                    </option>
-                    {partners.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} {p.city ? `— ${p.city}` : ''} {p.tier ? `(${p.tier})` : ''}
-                      </option>
-                    ))}
-                    <option value="NEW">+ Biro Baru / Instansi / Rombongan Lainnya (Ketik Manual)</option>
-                  </select>
+                  />
                 </div>
 
                 <div className="flex flex-col gap-2 rounded-xl border border-blue-100 bg-blue-50/70 p-3 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-xs text-slate-600">
-                    {partners.length
-                      ? 'Biro yang disembunyikan admin tidak muncul di daftar reservasi.'
-                      : 'Belum ada biro aktif. Kamu bisa isi nama manual atau bertanya ke Admin.'}
+                    Isi nama biro jika Anda memesan mewakili biro. Jika pemesanan pribadi atau belum tahu, boleh dikosongkan; admin akan memvalidasi dan menetapkannya.
                   </p>
                   <button
                     type="button"
@@ -567,47 +534,6 @@ Mohon konfirmasi ketersediaan armada dan penawaran harga finalnya. Terima kasih!
                     Bingung? Tanya via WhatsApp
                   </button>
                 </div>
-
-                {/* Input Manual Nama Biro jika memilih NEW atau belum memilih di dropdown */}
-                {(selectedPartnerOption === 'NEW' || !selectedPartnerOption) && (
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-600 block mb-1">
-                      {selectedPartnerOption === 'NEW' ? 'Nama Biro Baru / Instansi / Rombongan:' : 'Atau Ketik Langsung Nama Biro / Instansi / Rombongan:'}
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Contoh: Surya Tour / Rombongan Keluarga / Instansi"
-                      {...register('partnerName', { required: true })}
-                      className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white text-obsidian text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-cobalt focus:border-cobalt transition-all"
-                    />
-                    {selectedPartnerOption === 'NEW' && (
-                      <p className="text-[11px] text-slate-500 mt-1">
-                        Biro atau rombongan baru akan otomatis masuk sebagai pendaftar baru.
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {/* Info status jika memilih biro terdaftar */}
-                {selectedPartnerOption && selectedPartnerOption !== 'NEW' && (
-                  <div className="flex items-center justify-between p-3 rounded-xl bg-blue-50/80 border border-blue-200 text-xs">
-                    <span className="text-cobalt font-semibold flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4 text-cobalt shrink-0" />
-                      Biro Terpilih: {watchAll.partnerName}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedPartnerOption('NEW');
-                        setValue('partnerId', '');
-                        setValue('partnerName', '');
-                      }}
-                      className="text-xs text-slate-600 hover:text-cobalt underline font-medium"
-                    >
-                      Ketik Biro Baru
-                    </button>
-                  </div>
-                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <div className="relative">
@@ -636,8 +562,8 @@ Mohon konfirmasi ketersediaan armada dan penawaran harga finalnya. Terima kasih!
                   />
                 </div>
               </div>
-              {(errors.partnerName || errors.picName || errors.picPhone) && (
-                <p className="text-xs text-alert font-medium">Nama rombongan/biro, penanggung jawab, dan nomor telepon wajib diisi.</p>
+              {(errors.picName || errors.picPhone) && (
+                <p className="text-xs text-alert font-medium">Nama penanggung jawab dan nomor telepon wajib diisi.</p>
               )}
             </div>
 
@@ -963,6 +889,7 @@ Mohon konfirmasi ketersediaan armada dan penawaran harga finalnya. Terima kasih!
           <TicketPreview
             formData={{
               ...watchAll,
+              partnerName: watchAll.partnerName || 'Belum ditentukan',
               startDate: watchStartDate,
               endDate: watchEndDate,
               durationDays: watchDurationDays,

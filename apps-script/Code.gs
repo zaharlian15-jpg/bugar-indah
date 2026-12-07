@@ -5,8 +5,9 @@ const ADMIN_PASSWORD_ITERATIONS = 100000;
 const PARTNER_VISIBILITY_PROPERTY = 'HIDDEN_PARTNER_IDS';
 const PARTNER_VISIBILITY_INITIALIZED_PROPERTY = 'PARTNER_VISIBILITY_INITIALIZED';
 const PARTNER_ARCHIVE_PROPERTY = 'ARCHIVED_PARTNER_IDS';
+const PARTNER_MANAGED_PROPERTY = 'MANAGED_PARTNER_IDS';
 // Bump this when the backend changes so the deployed version can be checked via action "system.ping".
-const BACKEND_VERSION = '2026-12-07-partner-management-v2';
+const BACKEND_VERSION = '2026-12-07-partner-management-v7';
 const BOOKING_STATUSES = ['Menunggu Konfirmasi', 'Terkonfirmasi', 'Selesai', 'Dibatalkan'];
 const DEFAULT_HOME_CONTENT = {
   statsLabels: [
@@ -23,13 +24,31 @@ function onOpen() {
     .createMenu('Trevel Admin')
     .addItem('Atur email dan password admin', 'configureAdminAccess')
     .addItem('Aktifkan upload foto bus (Google Drive)', 'authorizeDriveAccess')
+    .addItem('Bersihkan foto bus yang tidak terpakai', 'cleanupUnusedFleetImagesFromMenu')
     .addToUi();
+}
+
+function cleanupUnusedFleetImagesFromMenu() {
+  const warnings = deleteUnusedFleetImages();
+  const message = warnings.length
+    ? 'Pembersihan selesai dengan peringatan:\n' + warnings.join('\n')
+    : 'Foto bus yang tidak terpakai berhasil dihapus permanen.';
+  SpreadsheetApp.getUi().alert(message);
+  return message;
 }
 
 function authorizeDriveAccess() {
   const folder = getOrCreateFleetImageRootFolder();
   driveApiRequest('get', 'https://www.googleapis.com/drive/v3/about?fields=user');
-  SpreadsheetApp.getUi().alert('Akses Drive aktif (' + folder.getName() + '). Upload dan pembersihan foto bus siap digunakan.');
+  const message = 'Akses Drive aktif (' + folder.getName() + '). Upload dan pembersihan foto bus siap digunakan.';
+  try {
+    SpreadsheetApp.getUi().alert(message);
+  } catch (error) {
+    const errorMessage = error && error.message ? error.message : String(error);
+    if (!errorMessage.includes('Cannot call SpreadsheetApp.getUi() from this context')) throw error;
+    Logger.log(message);
+  }
+  return message;
 }
 
 function getOrCreateFleetImageRootFolder() {
@@ -77,18 +96,17 @@ function doGet(e) {
       return json({ ok: false, error: 'Pelacakan publik tidak tersedia.' });
     }
 
-    const bookings = readTable('Booking')
-      .filter(row => row.Status !== 'Dibatalkan')
+    const allBookings = readTable('Booking');
+    const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+    const bookings = allBookings
+      .filter(row => row.Status !== 'Dibatalkan' && String(row.Tgl_Selesai || row.Tgl_Mulai || '') >= today)
       .map(row => ({
         ID_Armada: row.ID_Armada,
         Tgl_Mulai: row.Tgl_Mulai,
         Tgl_Selesai: row.Tgl_Selesai,
         Status: row.Status || 'Terkonfirmasi',
       }));
-    const penyewa = readTable('Penyewa').map(row => ({
-      ID_Penyewa: row.ID_Penyewa,
-      Nama_Biro: row.Nama_Biro,
-    }));
+    const partnerCount = getManagedPartnerIds().length;
     const armada = readTable('Armada').map(row => ({
       ID_Armada: row.ID_Armada,
       Nama_Bus: row.Nama_Bus,
@@ -105,20 +123,14 @@ function doGet(e) {
       Images: row.Images,
       Facilities: row.Facilities,
     }));
-    const allBookings = readTable('Booking');
     const completedTrips = allBookings.filter(row => row.Status === 'Selesai').length;
     const readyFleet = armada.filter(row => String(row.Status || '').toLowerCase() === 'siap dinas').length;
-    const stats = calculatePublicStats(armada, penyewa, allBookings, completedTrips, readyFleet);
-    const partnerVisibility = getPartnerVisibilityState();
+    const stats = calculatePublicStats(armada, partnerCount, allBookings, completedTrips, readyFleet);
     return json({
       armada: armada,
-      penyewa: penyewa,
       booking: bookings,
       homeContent: getHomeContent(),
       publicStats: stats,
-      hiddenPartnerIds: partnerVisibility.hiddenPartnerIds,
-      archivedPartnerIds: partnerVisibility.archivedPartnerIds,
-      partnerVisibilityInitialized: partnerVisibility.initialized,
     });
   } catch (error) {
     return json({ ok: false, error: error.message });
@@ -145,6 +157,7 @@ function doPost(e) {
           penyewa: readTable('Penyewa'),
           booking: readTable('Booking'),
           homeContent: getHomeContent(),
+          managedPartnerIds: partnerVisibility.managedPartnerIds,
           hiddenPartnerIds: partnerVisibility.hiddenPartnerIds,
           archivedPartnerIds: partnerVisibility.archivedPartnerIds,
           partnerVisibilityInitialized: partnerVisibility.initialized,
@@ -221,7 +234,7 @@ function trackBooking(token) {
     ok: true,
     booking: {
       bookingCode: row.Kode_Booking || 'TRV-' + id.padStart(6, '0'),
-      partnerName: row.Nama_Biro || partner.Nama_Biro || 'Pemesan',
+      partnerName: row.Nama_Biro || partner.Nama_Biro || 'Belum ditentukan',
       picName: row.Nama_PIC || partner.Nama_PIC || '',
       picPhone: row.No_Telepon || partner.No_Telepon || '',
       busName: bus.Nama_Bus || '',
@@ -512,7 +525,7 @@ function saveHomeContent(content) {
   return saved;
 }
 
-function calculatePublicStats(armada, penyewa, bookings, completedTrips, readyFleet) {
+function calculatePublicStats(armada, partnerCount, bookings, completedTrips, readyFleet) {
   const now = new Date();
   const horizonEnd = new Date(now.getTime() + 30 * 86400000);
   let bookedBusDays = 0;
@@ -532,7 +545,7 @@ function calculatePublicStats(armada, penyewa, bookings, completedTrips, readyFl
   return {
     readyFleet: readyFleet,
     completedTrips: completedTrips,
-    partnerCount: penyewa.length,
+    partnerCount: partnerCount,
     utilization: Math.min(100, utilization),
   };
 }
@@ -579,8 +592,15 @@ function appendRecord(sheet, record) {
   const headers = getHeaders(sheet);
   sheet.appendRow(headers.map(key => {
     const value = record[key];
-    return key.indexOf('Tgl_') === 0 && value ? new Date(value + 'T00:00:00') : (value == null ? '' : value);
+    return key.indexOf('Tgl_') === 0 && value
+      ? new Date(value + 'T00:00:00')
+      : safeSheetValue(value);
   }));
+}
+
+function safeSheetValue(value) {
+  if (typeof value !== 'string') return value == null ? '' : value;
+  return /^[\s]*[=+\-@]/.test(value) ? "'" + value : value;
 }
 
 function findRecord(tableName, idField, id) {
@@ -605,7 +625,9 @@ function updateRecord(sheet, idField, id, updates) {
   headers.forEach((key, index) => {
     if (Object.prototype.hasOwnProperty.call(updates, key)) {
       const value = updates[key];
-      row[index] = key.indexOf('Tgl_') === 0 && value ? new Date(value + 'T00:00:00') : value;
+      row[index] = key.indexOf('Tgl_') === 0 && value
+        ? new Date(value + 'T00:00:00')
+        : safeSheetValue(value);
     }
   });
   sheet.getRange(rowNumber, 1, 1, headers.length).setValues([row]);
@@ -623,12 +645,20 @@ function nextId(tableName, idField) {
 }
 
 function validDate(value) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) && !Number.isNaN(Date.parse(value + 'T00:00:00Z'));
+  const date = String(value || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const timestamp = Date.parse(date + 'T00:00:00Z');
+  return !Number.isNaN(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === date;
 }
 
 function createBooking(data) {
-  const source = data.source === 'admin' ? 'admin' : 'publik';
+  const source = data.source === 'admin' || data.Sumber === 'admin' ? 'admin' : 'publik';
   if (source === 'admin') requireAdmin(data.adminToken);
+  const picName = String(data.Nama_PIC || '').trim();
+  const picPhone = String(data.No_Telepon || '').trim();
+  if (source === 'publik' && (!picName || !picPhone)) {
+    throw new Error('Nama penanggung jawab dan nomor telepon wajib diisi.');
+  }
 
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -646,9 +676,11 @@ function createBooking(data) {
     const destination = String(data.Tujuan || '').trim();
     if (!destination) throw new Error('Tujuan wajib diisi.');
     const passengers = Number(data.Jumlah_Penumpang);
-    if (!(passengers >= 1 && passengers <= Number(bus.Kapasitas))) throw new Error('Penumpang melebihi kapasitas bus.');
+    if (!Number.isInteger(passengers) || passengers < 1 || passengers > Number(bus.Kapasitas)) {
+      throw new Error('Jumlah penumpang harus berupa bilangan bulat dan tidak melebihi kapasitas bus.');
+    }
     const price = Number(data.Harga);
-    if (!(price > 0)) throw new Error('Harga harus lebih dari 0.');
+    if (!Number.isFinite(price) || !(price > 0)) throw new Error('Harga harus berupa angka lebih dari 0.');
 
     const status = source === 'admin' ? (data.Status || 'Terkonfirmasi') : 'Menunggu Konfirmasi';
     if (BOOKING_STATUSES.indexOf(status) < 0) throw new Error('Status booking tidak valid.');
@@ -660,7 +692,7 @@ function createBooking(data) {
     );
     if (conflict) throw new Error('Bus sudah dibooking pada tanggal tersebut.');
 
-    const partner = resolvePartner(data);
+    const partner = resolvePartner(data, source);
     const id = nextId('Booking', 'ID_Booking');
     const trackingToken = generateTrackingToken();
     const days = Math.floor((Date.parse(endDate + 'T00:00:00Z') - Date.parse(startDate + 'T00:00:00Z')) / 86400000) + 1;
@@ -669,8 +701,8 @@ function createBooking(data) {
       ID_Penyewa: partner.ID_Penyewa,
       ID_Armada: bus.ID_Armada,
       Nama_Biro: String(data.Nama_Biro || partner.Nama_Biro || '').slice(0, 120),
-      Nama_PIC: String(data.Nama_PIC || partner.Nama_PIC || '').slice(0, 120),
-      No_Telepon: String(data.No_Telepon || partner.No_Telepon || '').slice(0, 40),
+      Nama_PIC: String(picName || partner.Nama_PIC || '').slice(0, 120),
+      No_Telepon: String(picPhone || partner.No_Telepon || '').slice(0, 40),
       Email: String(data.Email || partner.Email || '').slice(0, 160),
       Tracking_Token_Hash: hashTrackingToken(trackingToken),
       Tgl_Mulai: startDate,
@@ -695,17 +727,21 @@ function createBooking(data) {
   }
 }
 
-function resolvePartner(data) {
+function resolvePartner(data, source) {
+  const name = String(data.Nama_Biro || '').trim().slice(0, 120);
+  if (source !== 'admin') {
+    return { ID_Penyewa: '', Nama_Biro: name };
+  }
+
   const partners = readTable('Penyewa');
   let partner = data.ID_Penyewa
     ? partners.find(row => String(row.ID_Penyewa) === String(data.ID_Penyewa))
     : null;
-  const name = String(data.Nama_Biro || '').trim();
   if (!partner && name) {
     partner = partners.find(row => String(row.Nama_Biro || '').trim().toLowerCase() === name.toLowerCase());
   }
   if (partner) return partner;
-  if (!name) throw new Error('Nama biro/penyewa wajib diisi.');
+  if (!name) return { ID_Penyewa: '', Nama_Biro: '' };
 
   const id = nextId('Penyewa', 'ID_Penyewa');
   const newPartner = {
@@ -744,9 +780,35 @@ function createPartner(data) {
   return withScriptLock(function() {
     const sheet = getSheet('Penyewa');
     ensureHeaders(sheet, ['ID_Penyewa', 'Nama_Biro', 'Nama_PIC', 'No_Telepon', 'Email', 'Alamat']);
-    const partner = normalizePartner(data);
-    const id = nextId('Penyewa', 'ID_Penyewa');
-    appendRecord(sheet, Object.assign({ ID_Penyewa: id }, partner));
+    const name = String(data.Nama_Biro || '').trim();
+    const existing = readTable('Penyewa').find(row =>
+      String(row.Nama_Biro || '').trim().toLowerCase() === name.toLowerCase()
+    );
+    const partner = normalizePartner(data, existing ? existing.ID_Penyewa : null);
+    const id = existing ? existing.ID_Penyewa : nextId('Penyewa', 'ID_Penyewa');
+    if (existing) {
+      updateRecord(sheet, 'ID_Penyewa', id, {
+        Nama_Biro: partner.Nama_Biro,
+        Nama_PIC: partner.Nama_PIC || existing.Nama_PIC || '',
+        No_Telepon: partner.No_Telepon || existing.No_Telepon || '',
+        Email: partner.Email || existing.Email || '',
+        Alamat: partner.Alamat || existing.Alamat || '',
+      });
+    } else {
+      appendRecord(sheet, Object.assign({ ID_Penyewa: id }, partner));
+    }
+
+    const managedIds = Array.from(new Set(getManagedPartnerIds().concat(String(id))));
+    const visibility = getPartnerVisibilityState();
+    PropertiesService.getScriptProperties().setProperties({
+      [PARTNER_MANAGED_PROPERTY]: JSON.stringify(managedIds),
+      [PARTNER_VISIBILITY_PROPERTY]: JSON.stringify(
+        visibility.hiddenPartnerIds.filter(partnerId => partnerId !== String(id))
+      ),
+      [PARTNER_ARCHIVE_PROPERTY]: JSON.stringify(
+        visibility.archivedPartnerIds.filter(partnerId => partnerId !== String(id))
+      ),
+    });
     return json({ ok: true, partner: findRecord('Penyewa', 'ID_Penyewa', id) });
   });
 }
@@ -756,6 +818,7 @@ function updatePartner(data) {
     const id = data.ID_Penyewa;
     const sheet = getSheet('Penyewa');
     ensureHeaders(sheet, ['ID_Penyewa', 'Nama_Biro', 'Nama_PIC', 'No_Telepon', 'Email', 'Alamat']);
+    if (getManagedPartnerIds().indexOf(String(id)) < 0) throw new Error('Biro ini belum dikelola sebagai rekanan.');
     if (!findRecord('Penyewa', 'ID_Penyewa', id)) throw new Error('Biro tidak ditemukan.');
     const partner = normalizePartner(data, id);
     updateRecord(sheet, 'ID_Penyewa', id, partner);
@@ -769,6 +832,7 @@ function getPartnerVisibilityState() {
   const archivedRaw = properties.getProperty(PARTNER_ARCHIVE_PROPERTY);
   const hiddenIds = raw ? JSON.parse(raw) : [];
   const archivedIds = archivedRaw ? JSON.parse(archivedRaw) : [];
+  const managedIds = getManagedPartnerIds();
   if (!Array.isArray(hiddenIds) || hiddenIds.some(id => typeof id !== 'string')) {
     throw new Error('Daftar biro tersembunyi di Script Properties tidak valid.');
   }
@@ -776,10 +840,20 @@ function getPartnerVisibilityState() {
     throw new Error('Daftar arsip biro di Script Properties tidak valid.');
   }
   return {
+    managedPartnerIds: managedIds,
     hiddenPartnerIds: Array.from(new Set(hiddenIds)),
     archivedPartnerIds: Array.from(new Set(archivedIds)),
     initialized: properties.getProperty(PARTNER_VISIBILITY_INITIALIZED_PROPERTY) === 'true',
   };
+}
+
+function getManagedPartnerIds() {
+  const raw = PropertiesService.getScriptProperties().getProperty(PARTNER_MANAGED_PROPERTY);
+  const managedIds = raw ? JSON.parse(raw) : [];
+  if (!Array.isArray(managedIds) || managedIds.some(id => typeof id !== 'string')) {
+    throw new Error('Daftar biro rekanan yang dikelola tidak valid.');
+  }
+  return Array.from(new Set(managedIds));
 }
 
 function updatePartnerVisibility(data) {
@@ -816,11 +890,25 @@ function updatePartnerArchive(data) {
 
 function updateBooking(data) {
   return withScriptLock(function() {
-    ensureHeaders(getSheet('Booking'), ['Status', 'Sumber', 'Hari', 'Catatan', 'Catatan_Admin']);
+    ensureHeaders(getSheet('Booking'), [
+      'ID_Penyewa', 'Nama_Biro', 'Status', 'Sumber', 'Hari', 'Catatan', 'Catatan_Admin',
+    ]);
     const id = data.ID_Booking;
     const existing = findRecord('Booking', 'ID_Booking', id);
     if (!existing) throw new Error('Booking tidak ditemukan.');
     const updates = {};
+    if (Object.prototype.hasOwnProperty.call(data, 'ID_Penyewa')) {
+      const partnerId = String(data.ID_Penyewa || '').trim();
+      if (!partnerId) {
+        updates.ID_Penyewa = '';
+        updates.Nama_Biro = '';
+      } else {
+        const partner = findRecord('Penyewa', 'ID_Penyewa', partnerId);
+        if (!partner) throw new Error('Biro yang dipilih tidak ditemukan.');
+        updates.ID_Penyewa = partner.ID_Penyewa;
+        updates.Nama_Biro = partner.Nama_Biro;
+      }
+    }
     if (data.Status != null) {
       if (BOOKING_STATUSES.indexOf(data.Status) < 0) throw new Error('Status booking tidak valid.');
       updates.Status = data.Status;
@@ -1047,14 +1135,62 @@ function deleteUnusedFleetImages() {
   return warnings;
 }
 
+function deleteUnusedFleetImagesForBus(busId, busName, candidateImageUrls) {
+  const candidateIds = new Set((candidateImageUrls || []).map(fleetImageFileId).filter(Boolean));
+  if (!candidateIds.size) return [];
+
+  const warnings = [];
+  let usedIds;
+  try {
+    usedIds = new Set();
+    readTable('Armada').forEach(row => {
+      getFleetImageUrls(row).forEach(imageUrl => {
+        const fileId = fleetImageFileId(imageUrl);
+        if (fileId) usedIds.add(fileId);
+      });
+    });
+  } catch (error) {
+    return ['Pembersihan foto lama dibatalkan karena referensi armada tidak dapat diverifikasi: ' + error.message];
+  }
+
+  const unusedIds = Array.from(candidateIds).filter(fileId => !usedIds.has(fileId));
+  if (!unusedIds.length) return warnings;
+
+  try {
+    const roots = DriveApp.getFoldersByName('Trevel Bus Images');
+    if (!roots.hasNext()) return warnings;
+    const folderName = safeDriveFolderName(busId) + ' - ' + safeDriveFolderName(busName);
+    const busFolders = roots.next().getFoldersByName(folderName);
+    if (!busFolders.hasNext()) return warnings;
+
+    const folderId = busFolders.next().getId();
+    const activeIds = new Set(listDriveFolderFiles(folderId, false).map(file => file.id));
+    const missingIds = unusedIds.filter(fileId => !activeIds.has(fileId));
+    const trashedIds = missingIds.length
+      ? new Set(listDriveFolderFiles(folderId, true).map(file => file.id))
+      : new Set();
+
+    unusedIds.forEach(fileId => {
+      if (!activeIds.has(fileId) && !trashedIds.has(fileId)) return;
+      try {
+        deleteDriveFilePermanently(fileId);
+      } catch (error) {
+        warnings.push('Foto Drive lama (' + fileId + ') tidak dapat dihapus permanen: ' + error.message);
+      }
+    });
+  } catch (error) {
+    warnings.push('Tidak dapat membersihkan foto lama armada: ' + error.message);
+  }
+  return warnings;
+}
+
 function createFleet(data) {
   return withScriptLock(function() {
     const id = nextId('Armada', 'ID_Armada');
     const fleet = normalizeFleet(data, null, id);
     ensureHeaders(getSheet('Armada'), ['Body_Type', 'Chassis', 'Year', 'Tagline', 'Color_Hex', 'Image', 'Images', 'Facilities']);
     appendRecord(getSheet('Armada'), Object.assign({ ID_Armada: id }, fleet));
-    const cleanupWarnings = deleteUnusedFleetImages();
-    return json({ ok: true, ID_Armada: id, armada: findRecord('Armada', 'ID_Armada', id), cleanupWarnings: cleanupWarnings });
+    return json({ ok: true, ID_Armada: id, armada: findRecord('Armada', 'ID_Armada', id), cleanupWarnings: [] });
   });
 }
 
@@ -1063,10 +1199,16 @@ function updateFleet(data) {
     const id = data.ID_Armada;
     const existing = findRecord('Armada', 'ID_Armada', id);
     if (!existing) throw new Error('Armada tidak ditemukan.');
+    const previousImages = getFleetImageUrls(existing);
     const fleet = normalizeFleet(data, existing, id);
     ensureHeaders(getSheet('Armada'), ['Body_Type', 'Chassis', 'Year', 'Tagline', 'Color_Hex', 'Image', 'Images', 'Facilities']);
     updateRecord(getSheet('Armada'), 'ID_Armada', id, fleet);
-    const cleanupWarnings = deleteUnusedFleetImages();
+    const imagesChanged = Boolean(data.ImageData)
+      || Boolean(data.ImageUploads && data.ImageUploads.length)
+      || JSON.stringify(previousImages) !== JSON.stringify(getFleetImageUrls(fleet));
+    const cleanupWarnings = imagesChanged
+      ? deleteUnusedFleetImagesForBus(id, existing.Nama_Bus, previousImages)
+      : [];
     return json({ ok: true, armada: findRecord('Armada', 'ID_Armada', id), cleanupWarnings: cleanupWarnings });
   });
 }
@@ -1074,11 +1216,12 @@ function updateFleet(data) {
 function deleteFleet(data) {
   return withScriptLock(function() {
     const id = data.ID_Armada;
-    if (!findRecord('Armada', 'ID_Armada', id)) throw new Error('Armada tidak ditemukan.');
+    const existing = findRecord('Armada', 'ID_Armada', id);
+    if (!existing) throw new Error('Armada tidak ditemukan.');
     const hasBooking = readTable('Booking').some(row => String(row.ID_Armada) === String(id) && row.Status !== 'Dibatalkan');
     if (hasBooking) throw new Error('Armada masih memiliki booking aktif dan tidak dapat dihapus.');
     deleteRecord(getSheet('Armada'), 'ID_Armada', id);
-    const cleanupWarnings = deleteUnusedFleetImages();
+    const cleanupWarnings = deleteUnusedFleetImagesForBus(id, existing.Nama_Bus, getFleetImageUrls(existing));
     return json({ ok: true, cleanupWarnings: cleanupWarnings });
   });
 }

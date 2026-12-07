@@ -19,7 +19,7 @@ export default function PartnerManager({
   onCreatePartner,
   onUpdatePartner,
 }) {
-  const [selectedPartnerId, setSelectedPartnerId] = useState('');
+  const [activeSection, setActiveSection] = useState('active');
   const [editingPartnerId, setEditingPartnerId] = useState('');
   const [form, setForm] = useState(EMPTY_FORM);
   const [formOpen, setFormOpen] = useState(false);
@@ -51,19 +51,6 @@ export default function PartnerManager({
       [...hiddenPartnerIds, String(partner.id)],
       `${partner.name} disembunyikan dari pilihan reservasi baru. Data GSheet tetap utuh.`
     );
-  };
-
-  const restorePartner = async () => {
-    if (!selectedPartnerId) return;
-    const partner = hiddenPartners.find((item) => String(item.id) === selectedPartnerId);
-    if (!partner) return;
-
-    if (await updateHiddenPartners(
-      hiddenPartnerIds.filter((id) => id !== selectedPartnerId),
-      `${partner.name} ditambahkan kembali ke pilihan reservasi.`
-    )) {
-      setSelectedPartnerId('');
-    }
   };
 
   const archivePartner = async (partner) => {
@@ -135,7 +122,7 @@ export default function PartnerManager({
         toast.success('Data biro berhasil diperbarui.');
       } else {
         await onCreatePartner(payload);
-        toast.success('Biro berhasil ditambahkan ke GSheet.');
+        toast.success('Biro berhasil ditambahkan ke daftar rekanan.');
       }
       closeForm();
     } catch (error) {
@@ -144,6 +131,45 @@ export default function PartnerManager({
       setSaving(false);
     }
   };
+
+  const sections = [
+    {
+      id: 'active',
+      label: 'Aktif',
+      heading: 'Biro rekanan aktif',
+      partners: activePartners,
+      emptyText: 'Belum ada biro rekanan. Tambahkan hanya biro yang benar-benar dikelola PO Anda.',
+      actionLabel: 'Sembunyikan',
+      actionIcon: EyeOff,
+      onAction: hidePartner,
+      onArchive: archivePartner,
+    },
+    {
+      id: 'hidden',
+      label: 'Disembunyikan',
+      heading: 'Biro disembunyikan',
+      partners: hiddenPartners,
+      emptyText: 'Belum ada biro yang disembunyikan.',
+      actionLabel: 'Aktifkan',
+      actionIcon: Eye,
+      onAction: (partner) => updateHiddenPartners(
+        hiddenPartnerIds.filter((id) => id !== String(partner.id)),
+        `${partner.name} ditambahkan kembali ke pilihan reservasi.`
+      ),
+      onArchive: archivePartner,
+    },
+    {
+      id: 'archived',
+      label: 'Arsip',
+      heading: 'Arsip biro',
+      partners: archivedPartners,
+      emptyText: 'Belum ada biro yang diarsipkan.',
+      actionLabel: 'Pulihkan',
+      actionIcon: RotateCcw,
+      onAction: restoreArchivedPartner,
+    },
+  ];
+  const currentSection = sections.find((section) => section.id === activeSection) || sections[0];
 
   return (
     <div className="space-y-6 py-2 pb-16">
@@ -157,7 +183,7 @@ export default function PartnerManager({
             Manajemen Biro
           </h2>
           <p className="max-w-3xl text-sm text-slate-500">
-            Tambah dan ubah biro di GSheet. Biro yang disembunyikan tetap tersimpan dan riwayat reservasi tidak diubah.
+            Kelola hanya biro rekanan PO Anda. Baris lama di GSheet tidak otomatis dianggap sebagai rekanan.
           </p>
         </div>
         <button
@@ -172,14 +198,14 @@ export default function PartnerManager({
       </header>
 
       <section className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
-        Tambah/edit tersimpan di GSheet. Sembunyikan dan arsip berlaku global tanpa menghapus baris GSheet atau riwayat; biro tersembunyi maupun arsip dapat dipulihkan.
+        Hanya biro yang ditambahkan admin akan muncul di daftar rekanan dan pilihan reservasi. Baris GSheet lama tetap utuh; jika nama sudah ada, penambahan mengelola baris tersebut tanpa membuat duplikat.
       </section>
 
       {formOpen && (
         <form onSubmit={savePartner} className="space-y-4 rounded-3xl border border-slate-200 bg-surface p-5 shadow-tactile sm:p-6">
           <div className="flex items-center justify-between gap-3">
             <h3 className="font-display text-lg font-bold text-obsidian">
-              {editingPartnerId ? 'Ubah data biro' : 'Tambah biro baru'}
+              {editingPartnerId ? 'Ubah data biro' : 'Tambah ke daftar rekanan'}
             </h3>
             <button type="button" onClick={closeForm} disabled={saving} aria-label="Tutup form biro" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50">
               <X className="h-4 w-4" />
@@ -232,73 +258,38 @@ export default function PartnerManager({
         </form>
       )}
 
-      <section className="rounded-3xl border border-slate-200 bg-surface p-5 shadow-tactile sm:p-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="flex-1">
-            <label htmlFor="restore-partner" className="mb-1.5 block text-xs font-bold text-slate-700">
-              Aktifkan kembali biro yang disembunyikan
-            </label>
-            <select
-              id="restore-partner"
-              value={selectedPartnerId}
-              onChange={(event) => setSelectedPartnerId(event.target.value)}
-              disabled={!hiddenPartners.length}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-obsidian disabled:bg-slate-100"
-            >
-              <option value="">
-                {hiddenPartners.length ? '-- Pilih biro tersembunyi --' : 'Semua biro terdaftar sudah aktif'}
-              </option>
-              {hiddenPartners.map((partner) => (
-                <option key={partner.id} value={String(partner.id)}>{partner.name}</option>
-              ))}
-            </select>
-          </div>
+      <div className="grid gap-3 sm:grid-cols-3" role="tablist" aria-label="Status biro rekanan">
+        {sections.map((section) => (
           <button
+            key={section.id}
             type="button"
-            onClick={restorePartner}
-            disabled={!selectedPartnerId}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-cobalt px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-cobalt/90 disabled:cursor-not-allowed disabled:opacity-50"
+            role="tab"
+            aria-selected={activeSection === section.id}
+            onClick={() => setActiveSection(section.id)}
+            className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-left transition-colors ${
+              activeSection === section.id
+                ? 'border-cobalt bg-cobalt/5 text-cobalt shadow-sm'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-cobalt/30 hover:bg-slate-50'
+            }`}
           >
-            <Plus className="h-4 w-4" />
-            Aktifkan biro
+            <span className="text-sm font-bold">{section.label}</span>
+            <span className="rounded-full bg-white px-2.5 py-1 text-xs font-extrabold text-obsidian">
+              {section.partners.length}
+            </span>
           </button>
-        </div>
-      </section>
-
-      <div className="grid gap-6 xl:grid-cols-3">
-        <PartnerList
-          title={`Biro aktif (${activePartners.length})`}
-          partners={activePartners}
-          emptyText="Belum ada biro aktif."
-          actionLabel="Sembunyikan"
-          actionIcon={EyeOff}
-          onAction={hidePartner}
-          onArchive={archivePartner}
-          onEdit={startEdit}
-        />
-        <PartnerList
-          title={`Disembunyikan (${hiddenPartners.length})`}
-          partners={hiddenPartners}
-          emptyText="Belum ada biro yang disembunyikan."
-          actionLabel="Aktifkan"
-          actionIcon={Eye}
-          onAction={(partner) => updateHiddenPartners(
-            hiddenPartnerIds.filter((id) => id !== String(partner.id)),
-            `${partner.name} ditambahkan kembali ke pilihan reservasi.`
-          )}
-          onArchive={archivePartner}
-          onEdit={startEdit}
-        />
-        <PartnerList
-          title={`Arsip biro (${archivedPartners.length})`}
-          partners={archivedPartners}
-          emptyText="Belum ada biro yang diarsipkan."
-          actionLabel="Pulihkan"
-          actionIcon={RotateCcw}
-          onAction={restoreArchivedPartner}
-          onEdit={startEdit}
-        />
+        ))}
       </div>
+
+      <PartnerList
+        title={`${currentSection.heading} (${currentSection.partners.length})`}
+        partners={currentSection.partners}
+        emptyText={currentSection.emptyText}
+        actionLabel={currentSection.actionLabel}
+        actionIcon={currentSection.actionIcon}
+        onAction={currentSection.onAction}
+        onArchive={currentSection.onArchive}
+        onEdit={startEdit}
+      />
     </div>
   );
 }
@@ -312,45 +303,47 @@ function PartnerList({ title, partners, emptyText, actionLabel, actionIcon: Acti
       {partners.length ? (
         <ul className="divide-y divide-slate-100">
           {partners.map((partner) => (
-            <li key={partner.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="truncate text-sm font-bold text-obsidian">{partner.name}</div>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
-                  {partner.pic && <span className="inline-flex items-center gap-1"><UserRound className="h-3 w-3" />{partner.pic}</span>}
-                  {partner.phone && <span className="inline-flex items-center gap-1"><Phone className="h-3 w-3" />{partner.phone}</span>}
-                  {partner.email && <span className="inline-flex items-center gap-1"><Mail className="h-3 w-3" />{partner.email}</span>}
-                  {partner.city && <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" />{partner.city}</span>}
+            <li key={partner.id} className="px-4 py-4 sm:px-6 sm:py-5">
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="break-words text-sm font-bold text-obsidian">{partner.name}</div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                    {partner.pic && <span className="inline-flex items-center gap-1"><UserRound className="h-3 w-3" />{partner.pic}</span>}
+                    {partner.phone && <span className="inline-flex items-center gap-1"><Phone className="h-3 w-3" />{partner.phone}</span>}
+                    {partner.email && <span className="inline-flex items-center gap-1"><Mail className="h-3 w-3" />{partner.email}</span>}
+                    {partner.city && <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" />{partner.city}</span>}
+                  </div>
                 </div>
-              </div>
-              <div className="flex shrink-0 gap-2">
-                <button
-                  type="button"
-                  onClick={() => onEdit(partner)}
-                  aria-label={`Ubah data ${partner.name}`}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 transition-colors hover:border-cobalt/30 hover:bg-cobalt/5 hover:text-cobalt"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  Ubah
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onAction(partner)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 transition-colors hover:border-cobalt/30 hover:bg-cobalt/5 hover:text-cobalt"
-                >
-                  <ActionIcon className="h-3.5 w-3.5" />
-                  {actionLabel}
-                </button>
-                {onArchive && (
+                <div className="flex w-full flex-wrap gap-2 lg:w-auto lg:justify-end">
                   <button
                     type="button"
-                    onClick={() => onArchive(partner)}
-                    aria-label={`Arsipkan ${partner.name}`}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-100 px-3 py-2 text-xs font-bold text-red-600 transition-colors hover:bg-red-50"
+                    onClick={() => onEdit(partner)}
+                    aria-label={`Ubah data ${partner.name}`}
+                    className="inline-flex min-w-[92px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 transition-colors hover:border-cobalt/30 hover:bg-cobalt/5 hover:text-cobalt sm:flex-none"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Arsip
+                    <Pencil className="h-3.5 w-3.5" />
+                    Ubah
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => onAction(partner)}
+                    className="inline-flex min-w-[108px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 transition-colors hover:border-cobalt/30 hover:bg-cobalt/5 hover:text-cobalt sm:flex-none"
+                  >
+                    <ActionIcon className="h-3.5 w-3.5" />
+                    {actionLabel}
+                  </button>
+                  {onArchive && (
+                    <button
+                      type="button"
+                      onClick={() => onArchive(partner)}
+                      aria-label={`Arsipkan ${partner.name}`}
+                      className="inline-flex min-w-[92px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-red-100 px-3 py-2 text-xs font-bold text-red-600 transition-colors hover:bg-red-50 sm:flex-none"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Arsip
+                    </button>
+                  )}
+                </div>
               </div>
             </li>
           ))}

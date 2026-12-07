@@ -57,7 +57,7 @@ function openBookingWhatsApp(booking) {
   window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
 }
 
-export default function ReservationManager({ bookings = [], fleet = [], onUpdate, onDelete, readOnly = false }) {
+export default function ReservationManager({ bookings = [], fleet = [], partners = [], onUpdate, onDelete, readOnly = false }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [busFilter, setBusFilter] = useState('all');
   const [query, setQuery] = useState('');
@@ -242,6 +242,7 @@ export default function ReservationManager({ bookings = [], fleet = [], onUpdate
             key={selected.id}
             booking={selected}
             fleet={fleet}
+            partners={partners}
             onClose={() => { setSelectedId(null); setPrintOnOpen(false); }}
             onUpdate={onUpdate}
             onDelete={(id) => { onDelete(id); setSelectedId(null); }}
@@ -255,9 +256,10 @@ export default function ReservationManager({ bookings = [], fleet = [], onUpdate
   );
 }
 
-function BookingDrawer({ booking: b, fleet, onClose, onUpdate, onDelete, readOnly, autoPrint, onAutoPrintComplete }) {
+function BookingDrawer({ booking: b, fleet, partners, onClose, onUpdate, onDelete, readOnly, autoPrint, onAutoPrintComplete }) {
   const [price, setPrice] = useState(b.dealPrice);
   const [adminNotes, setAdminNotes] = useState(b.adminNotes || '');
+  const [partnerId, setPartnerId] = useState(String(b.partnerId || ''));
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const ticketRef = useRef(null);
@@ -278,7 +280,8 @@ function BookingDrawer({ booking: b, fleet, onClose, onUpdate, onDelete, readOnl
     return () => window.cancelAnimationFrame(frame);
   }, [autoPrint, onAutoPrintComplete]);
 
-  const dirty = Number(price) !== Number(b.dealPrice) || adminNotes !== (b.adminNotes || '');
+  const partnerChanged = partnerId !== String(b.partnerId || '');
+  const dirty = Number(price) !== Number(b.dealPrice) || adminNotes !== (b.adminNotes || '') || partnerChanged;
 
   const save = async (updates, msg) => {
     setSaving(true);
@@ -364,6 +367,20 @@ function BookingDrawer({ booking: b, fleet, onClose, onUpdate, onDelete, readOnl
 
           {/* Harga & catatan admin */}
           <div className="p-4 rounded-2xl bg-surface border border-slate-200 space-y-3 no-print">
+            <label className="block space-y-1">
+              <span className="text-[10px] uppercase font-bold text-caption">Tetapkan biro untuk reservasi</span>
+              <select
+                value={partnerId}
+                onChange={(event) => setPartnerId(event.target.value)}
+                disabled={readOnly || saving}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold disabled:bg-slate-100"
+              >
+                <option value="">Belum ditentukan</option>
+                {partners.map((partner) => (
+                  <option key={partner.id} value={String(partner.id)}>{partner.name}</option>
+                ))}
+              </select>
+            </label>
             <div className="flex items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-bold text-obsidian">Harga Kesepakatan Final</div>
@@ -396,7 +413,14 @@ function BookingDrawer({ booking: b, fleet, onClose, onUpdate, onDelete, readOnl
             </label>
             {!readOnly && <button
               disabled={!dirty || saving}
-              onClick={() => save({ dealPrice: Number(price) || 0, adminNotes }, 'Perubahan reservasi tersimpan.')}
+              onClick={() => save({
+                ...(Number(price) !== Number(b.dealPrice) ? { dealPrice: Number(price) || 0 } : {}),
+                ...(adminNotes !== (b.adminNotes || '') ? { adminNotes } : {}),
+                ...(partnerChanged ? {
+                  partnerId,
+                  partnerName: partners.find((partner) => String(partner.id) === partnerId)?.name || '',
+                } : {}),
+              }, 'Perubahan reservasi tersimpan.')}
               className="w-full py-2.5 rounded-xl bg-cobalt hover:bg-cobalt-hover text-white text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-40"
             >
               <Save className="w-3.5 h-3.5" /> Simpan Perubahan

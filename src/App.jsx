@@ -7,7 +7,6 @@ import BookingForm from './components/BookingForm';
 import TrackingView from './components/TrackingView';
 import { fetchPublicData, submitPublicBooking, FLEET_DATA } from './api';
 import { useCompanySettings } from './data/catalog';
-import { getVisiblePartners } from './data/partnerVisibility';
 import { Bus, MapPin } from 'lucide-react';
 import { ADMIN_ROUTE } from './admin/route';
 
@@ -76,11 +75,6 @@ function PublicSite() {
   };
 
   const fleet = data?.fleet || FLEET_DATA;
-  const partners = getVisiblePartners(
-    data?.partners || [],
-    data?.hiddenPartnerIds || [],
-    data?.archivedPartnerIds || []
-  );
   const blocked = data?.blocked || [];
 
   return (
@@ -109,7 +103,6 @@ function PublicSite() {
             <BookingForm
               mode="public"
               fleet={fleet}
-              partners={partners}
               bookings={blocked}
               preselectedBusId={preselectedBusId}
               preselectedDestination={preselectedDestination}

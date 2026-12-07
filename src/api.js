@@ -147,7 +147,7 @@ function mapDatabaseResponse(data) {
       databaseId: row.ID_Armada,
     };
   });
-  const partners = (data.penyewa || []).map((row) => ({
+  const allPartners = (data.penyewa || []).map((row) => ({
     id: String(row.ID_Penyewa),
     name: row.Nama_Biro || 'Penyewa',
     pic: row.Nama_PIC || '',
@@ -158,7 +158,13 @@ function mapDatabaseResponse(data) {
     totalTrips: 0,
     rating: 0,
   }));
-  const partnerById = new Map(partners.map((partner) => [partner.id, partner]));
+  const managedPartnerIds = Array.isArray(data.managedPartnerIds)
+    ? new Set(data.managedPartnerIds.map(String))
+    : null;
+  const partners = managedPartnerIds
+    ? allPartners.filter((partner) => managedPartnerIds.has(partner.id))
+    : allPartners;
+  const partnerById = new Map(allPartners.map((partner) => [partner.id, partner]));
   const bookings = (data.booking || []).map((row) => {
     const bus = fleet.find((item) => String(item.databaseId) === String(row.ID_Armada))
       || fleet.find((item) => item.id === busIdFromSheet(row.ID_Armada))
@@ -172,7 +178,7 @@ function mapDatabaseResponse(data) {
       id,
       bookingCode: row.Kode_Booking || `TRV-${id.padStart(6, '0')}`,
       partnerId: partner?.id || String(row.ID_Penyewa || ''),
-      partnerName: row.Nama_Biro || partner?.name || 'Penyewa',
+      partnerName: row.Nama_Biro || partner?.name || 'Belum ditentukan',
       picName: row.Nama_PIC || partner?.pic || '',
       picPhone: row.No_Telepon || partner?.phone || '',
       picEmail: row.Email || '',
@@ -254,10 +260,12 @@ async function createSheetBooking(payload, source) {
   const bus = mapped.fleet.find((item) => item.id === payload.busId);
   if (!bus?.databaseId) throw new Error('ID armada tidak ditemukan di sheet Armada.');
 
-  const partner = mapped.partners.find((item) => item.id === String(payload.partnerId))
-    || mapped.partners.find((item) => item.name.trim().toLowerCase() === String(payload.partnerName || '').trim().toLowerCase());
-  if (!partner && source === 'admin') {
-    throw new Error('Biro belum terdaftar di sheet Penyewa. Daftarkan biro terlebih dahulu sebelum membuat booking.');
+  const partner = source === 'admin'
+    ? mapped.partners.find((item) => item.id === String(payload.partnerId))
+      || mapped.partners.find((item) => item.name.trim().toLowerCase() === String(payload.partnerName || '').trim().toLowerCase())
+    : null;
+  if (!partner && source === 'admin' && (payload.partnerId || String(payload.partnerName || '').trim())) {
+    throw new Error('Biro belum dikelola sebagai rekanan. Tambahkan biro di Manajemen Biro sebelum membuat booking.');
   }
 
   const bookingFields = {
@@ -268,7 +276,9 @@ async function createSheetBooking(payload, source) {
       Tujuan: payload.destination,
       Jumlah_Penumpang: Number(payload.passengers),
       Harga: Number(payload.dealPrice),
-      Nama_Biro: partner?.name || payload.partnerName || '',
+      Nama_Biro: source === 'admin'
+        ? partner?.name || String(payload.partnerName || '').trim()
+        : String(payload.partnerName || '').trim().slice(0, 120),
       Nama_PIC: payload.picName || partner?.pic || '',
       No_Telepon: payload.picPhone || partner?.phone || '',
       Email: payload.picEmail || '',
@@ -288,7 +298,7 @@ async function createSheetBooking(payload, source) {
     bookingCode: `TRV-${id.padStart(6, '0')}`,
     trackingToken: result.trackingToken,
     partnerId: partner?.id || String(result.ID_Penyewa || payload.partnerId || ''),
-    partnerName: partner?.name || payload.partnerName || '',
+    partnerName: partner?.name || payload.partnerName || 'Belum ditentukan',
     busId: bus.id,
     busName: bus.name,
   };
@@ -303,14 +313,6 @@ export async function fetchPublicData() {
   const result = mapDatabaseResponse(raw);
   return {
     fleet: result.fleet,
-    partners: result.partners.map(({ id, name, tier }) => ({
-      id,
-      name,
-      tier,
-    })),
-    hiddenPartnerIds: result.hiddenPartnerIds,
-    archivedPartnerIds: result.archivedPartnerIds,
-    partnerVisibilityInitialized: result.partnerVisibilityInitialized,
     blocked: result.bookings.map(({ busId, startDate, endDate, status }) => ({
       busId,
       startDate,
@@ -318,7 +320,7 @@ export async function fetchPublicData() {
       status,
     })),
     homeContent: raw.homeContent,
-    publicStats: getPublicStats(raw),
+    publicStats: raw.publicStats || getPublicStats(raw),
   };
 }
 
@@ -402,6 +404,9 @@ export async function updateAdminBooking(id, updates) {
     ...(updates.status !== undefined ? { Status: updates.status } : {}),
     ...(updates.dealPrice !== undefined ? { Harga: updates.dealPrice } : {}),
     ...(updates.adminNotes !== undefined ? { Catatan_Admin: updates.adminNotes } : {}),
+    ...(Object.prototype.hasOwnProperty.call(updates, 'partnerId')
+      ? { ID_Penyewa: updates.partnerId, Nama_Biro: updates.partnerName || '' }
+      : {}),
   });
   return mapDatabaseResponse({ armada: [], penyewa: [], booking: [result.booking] }).bookings[0];
 }
